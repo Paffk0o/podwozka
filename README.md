@@ -69,6 +69,27 @@ Skrypt przechodzi cały scenariusz przez prawdziwe API (tokeny z klienta `dev-cl
 
 Trwa ok. 10 s. Można go uruchamiać wielokrotnie: wniosek kierowcy idzie tylko przy pierwszym biegu, a niedokończony kurs z przerwanego biegu jest domykany. Kod wyjścia 0 oznacza, że cały scenariusz przeszedł.
 
+### Płatności Stripe lokalnie (karta, BLIK — tryb testowy)
+
+Bez kluczy Stripe API oferuje tylko gotówkę (`GET /config` → `payment_methods: ["cash"]`). Żeby włączyć kartę i BLIK:
+
+1. W `.env` wpisz klucze testowe z https://dashboard.stripe.com/test/apikeys: `STRIPE_PUBLISHABLE_KEY` (`pk_test_…`) i `STRIPE_SECRET_KEY` (`sk_test_…`).
+2. Pobierz sekret webhooka z Stripe CLI (w kontenerze, bo natywny `stripe.exe` blokuje Windows Application Control) i wpisz go do `.env` jako `STRIPE_WEBHOOK_SECRET`:
+
+   ```bash
+   docker compose run --rm --no-deps stripe-cli listen --print-secret   # wypisuje whsec_…
+   ```
+
+   Sekret jest stały dla danego klucza API, więc wystarczy zrobić to raz.
+3. Uruchom stack z profilem `stripe` (usługa `stripe-cli` przekazuje webhooki do `api:8000/payments/stripe/webhook`):
+
+   ```bash
+   docker compose --profile stripe up -d --build
+   uv run --project backend python scripts/demo_payments.py
+   ```
+
+`demo_payments.py` symuluje PaymentSheet po stronie serwera (karta `pm_card_visa`, BLIK z dowolnym 6-cyfrowym kodem w sandboxie): karta — zamówienie → blokada (`authorized`) → kurs → `complete` → capture → `paid`; BLIK — zamówienie → `paid` → kierowca anuluje → zwrot → `refunded`. Stan płatności zmienia wyłącznie webhook. Zwykłe `docker compose up -d` (bez profilu) działa jak wcześniej, bez `stripe-cli`.
+
 ### Backend bez Dockera
 
 ```bash

@@ -60,8 +60,14 @@ class Settings(BaseSettings):
     nominatim_url: str = "https://nominatim.openstreetmap.org"
     nominatim_user_agent: str = "Podwozka-backend/1.0"
 
-    # Stripe (test mode). Secret key and webhook secret are added by the payments module.
+    # Stripe (test mode). Online payments (card, BLIK) need all three keys; without them only
+    # cash is offered. The webhook secret (`whsec_...`) comes from the Dashboard endpoint or,
+    # locally, from `stripe listen --print-secret` (docker compose profile `stripe`).
     stripe_publishable_key: str | None = None
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    # An online-paid ride not confirmed by Stripe within this time is cancelled.
+    payment_timeout_s: int = 900
 
     @property
     def database_dsn(self) -> str:
@@ -69,6 +75,12 @@ class Settings(BaseSettings):
         if not self.database_url:
             raise RuntimeError("DATABASE_URL is not set (locally: cp .env.example .env)")
         return self.database_url
+
+    @property
+    def online_payments_enabled(self) -> bool:
+        return bool(
+            self.stripe_secret_key and self.stripe_webhook_secret and self.stripe_publishable_key
+        )
 
     @property
     def keycloak_realm(self) -> str:

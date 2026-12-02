@@ -3,6 +3,7 @@
 //
 
 // ignore_for_file: unused_element
+import 'package:podwozka_api/src/model/payment_method.dart';
 import 'package:copy_with_extension/copy_with_extension.dart';
 import 'package:json_annotation/json_annotation.dart';
 
@@ -25,6 +26,8 @@ class PublicConfig {
     this.minAppVersion = '0.1.0',
 
     this.supportPhone,
+
+    this.paymentMethods,
   });
 
   @JsonKey(name: r'oidc_issuer', required: true, includeIfNull: false)
@@ -45,6 +48,10 @@ class PublicConfig {
   @JsonKey(name: r'support_phone', required: false, includeIfNull: false)
   final String? supportPhone;
 
+  /// Metody dostępne teraz (bez konfiguracji Stripe tylko `cash`)
+  @JsonKey(name: r'payment_methods', required: false, includeIfNull: false)
+  final List<PaymentMethod>? paymentMethods;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -52,14 +59,16 @@ class PublicConfig {
           other.oidcIssuer == oidcIssuer &&
           other.stripePublishableKey == stripePublishableKey &&
           other.minAppVersion == minAppVersion &&
-          other.supportPhone == supportPhone;
+          other.supportPhone == supportPhone &&
+          other.paymentMethods == paymentMethods;
 
   @override
   int get hashCode =>
       oidcIssuer.hashCode +
       (stripePublishableKey == null ? 0 : stripePublishableKey.hashCode) +
       minAppVersion.hashCode +
-      (supportPhone == null ? 0 : supportPhone.hashCode);
+      (supportPhone == null ? 0 : supportPhone.hashCode) +
+      paymentMethods.hashCode;
 
   factory PublicConfig.fromJson(Map<String, dynamic> json) =>
       _$PublicConfigFromJson(json);

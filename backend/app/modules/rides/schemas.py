@@ -32,11 +32,14 @@ class PaymentMethod(StrEnum):
 
 
 class PaymentStatus(StrEnum):
+    """Online payments change ONLY on Stripe webhooks (`payments` module)."""
+
     PENDING = "pending"  # waiting for the customer in PaymentSheet
     AUTHORIZED = "authorized"  # card: funds held (manual capture)
     PAID = "paid"
     REFUNDED = "refunded"
-    FAILED = "failed"
+    FAILED = "failed"  # last attempt failed; the customer may retry with the same PaymentIntent
+    CANCELLED = "cancelled"  # PaymentIntent cancelled: nothing charged, a card hold released
     CASH_DUE = "cash_due"
     CASH_COLLECTED = "cash_collected"
 
@@ -103,7 +106,10 @@ class RideCreate(ApiModel):
 
 
 class StripePaymentInit(ApiModel):
-    """Data for Stripe PaymentSheet in the app (`flutter_stripe`)."""
+    """Data for Stripe PaymentSheet in the app (`flutter_stripe`).
+
+    No Stripe Customer (saved cards are out of scope), so `customer_id` and
+    `ephemeral_key_secret` are null."""
 
     payment_intent_id: str
     client_secret: str
@@ -114,7 +120,10 @@ class StripePaymentInit(ApiModel):
 
 class RideCreated(ApiModel):
     ride: Ride
-    payment: StripePaymentInit | None = Field(description="Brak dla gotówki")
+    payment: StripePaymentInit | None = Field(
+        description="Karta/BLIK: dane do PaymentSheet. Kurs czeka (`requested`, płatność "
+        "`pending`) aż webhook Stripe potwierdzi płatność. Brak dla gotówki."
+    )
 
 
 class CancelRequest(ApiModel):

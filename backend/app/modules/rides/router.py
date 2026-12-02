@@ -34,18 +34,19 @@ NOT_FOUND: Responses = {404: {"description": "Kurs nie istnieje albo nie należy
         409: {"description": "Wycena wygasła / wykorzystana albo pasażer ma już aktywny kurs"},
         422: {
             "description": "Numer telefonu niezweryfikowany albo płatność online "
-            "(karta, BLIK — dostępne w etapie 3)"
+            "niedostępna (Stripe nieskonfigurowany)"
         },
+        502: {"description": "Stripe nie przyjął płatności — spróbuj ponownie"},
     },
 )
 async def create_ride(
     principal: PassengerDep, session: SessionDep, body: RideCreate
 ) -> RideCreated:
-    ride = await service.create_ride(session, principal, body)
+    ride, payment = await service.create_ride(session, principal, body)
     if ride.status == service.S.DISPATCHING:
         await start_dispatch(session, ride.id)
         await session.refresh(ride)
-    return await service.created_response(session, ride)
+    return await service.created_response(session, ride, payment)
 
 
 @router.get("", response_model=RidePage, summary="Moje kursy (najnowsze pierwsze)")

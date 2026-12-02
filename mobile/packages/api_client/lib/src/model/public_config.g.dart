@@ -15,6 +15,8 @@ abstract class _$PublicConfigCWProxy {
 
   PublicConfig supportPhone(String? supportPhone);
 
+  PublicConfig paymentMethods(List<PaymentMethod>? paymentMethods);
+
   /// Creates a new instance with the provided field values.
   /// Omitted fields keep their values; explicit `null` clears nullable fields.
   /// The public API rejects `null` for non-nullable fields. To update a single field use `PublicConfig(...).copyWith.fieldName(value)`.
@@ -28,6 +30,7 @@ abstract class _$PublicConfigCWProxy {
     String? stripePublishableKey,
     String? minAppVersion,
     String? supportPhone,
+    List<PaymentMethod>? paymentMethods,
   });
 }
 
@@ -53,6 +56,10 @@ class _$PublicConfigCWProxyImpl implements _$PublicConfigCWProxy {
   PublicConfig supportPhone(String? supportPhone) =>
       call(supportPhone: supportPhone);
 
+  @override
+  PublicConfig paymentMethods(List<PaymentMethod>? paymentMethods) =>
+      call(paymentMethods: paymentMethods);
+
   /// Creates a new instance with the provided field values.
   /// Omitted fields keep their values; explicit `null` clears nullable fields.
   /// The public API rejects `null` for non-nullable fields. To update a single field use `PublicConfig(...).copyWith.fieldName(value)`.
@@ -67,6 +74,7 @@ class _$PublicConfigCWProxyImpl implements _$PublicConfigCWProxy {
     Object? stripePublishableKey = const $CopyWithPlaceholder(),
     Object? minAppVersion = const $CopyWithPlaceholder(),
     Object? supportPhone = const $CopyWithPlaceholder(),
+    Object? paymentMethods = const $CopyWithPlaceholder(),
   }) {
     return PublicConfig(
       oidcIssuer:
@@ -86,6 +94,10 @@ class _$PublicConfigCWProxyImpl implements _$PublicConfigCWProxy {
           ? _value.supportPhone
           // ignore: cast_nullable_to_non_nullable
           : supportPhone as String?,
+      paymentMethods: paymentMethods == const $CopyWithPlaceholder()
+          ? _value.paymentMethods
+          // ignore: cast_nullable_to_non_nullable
+          : paymentMethods as List<PaymentMethod>?,
     );
   }
 }
@@ -121,6 +133,12 @@ PublicConfig _$PublicConfigFromJson(Map<String, dynamic> json) =>
             (v) => v as String? ?? '0.1.0',
           ),
           supportPhone: $checkedConvert('support_phone', (v) => v as String?),
+          paymentMethods: $checkedConvert(
+            'payment_methods',
+            (v) => (v as List<dynamic>?)
+                ?.map((e) => $enumDecode(_$PaymentMethodEnumMap, e))
+                .toList(),
+          ),
         );
         return val;
       },
@@ -129,6 +147,7 @@ PublicConfig _$PublicConfigFromJson(Map<String, dynamic> json) =>
         'stripePublishableKey': 'stripe_publishable_key',
         'minAppVersion': 'min_app_version',
         'supportPhone': 'support_phone',
+        'paymentMethods': 'payment_methods',
       },
     );
 
@@ -138,4 +157,13 @@ Map<String, dynamic> _$PublicConfigToJson(PublicConfig instance) =>
       'stripe_publishable_key': instance.stripePublishableKey,
       'min_app_version': ?instance.minAppVersion,
       'support_phone': ?instance.supportPhone,
+      'payment_methods': ?instance.paymentMethods
+          ?.map((e) => _$PaymentMethodEnumMap[e]!)
+          .toList(),
     };
+
+const _$PaymentMethodEnumMap = {
+  PaymentMethod.card: 'card',
+  PaymentMethod.blik: 'blik',
+  PaymentMethod.cash: 'cash',
+};

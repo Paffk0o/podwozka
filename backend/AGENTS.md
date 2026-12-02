@@ -42,7 +42,7 @@ app/
     earnings/       rejestr zarobków (driver_ledger)          ✅
     notifications/  powiadomienia WS + push (FCM)             ✅
     admin/          endpointy panelu                          ✅
-    payments/       Stripe, webhooki                          🔜 etap 3
+    payments/       Stripe (PaymentGateway), webhooki, sweeper ✅
     realtime/       WebSocket /ws                             ✅
   worker.py    Celery: zadania i harmonogram beat
   models.py    rejestr modeli dla Alembica (dopisuj nowe!)
@@ -77,4 +77,4 @@ Endpointy z kontraktu v1 już istnieją jako stuby (`not_implemented()` → 501)
 
 ## Zależności do dodania przy implementacji (z zarysu)
 
-celery 5.6, stripe 16, firebase-admin 7.7, azure-storage-blob 12.31. Dodawaj przez `uv add`, w PR z funkcją, która ich używa.
+celery 5.6, stripe 17.1, firebase-admin 7.7, azure-storage-blob 12.31. Dodawaj przez `uv add`, w PR z funkcją, która ich używa.

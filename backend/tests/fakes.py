@@ -1,9 +1,12 @@
 """Test doubles for external integrations (no network in tests)."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from app.core.keycloak_admin import IdentityAdminError
 from app.modules.drivers.storage import SignedUpload
+from app.modules.payments.gateway import CreatedIntent, PaymentGatewayError
+from app.modules.rides.schemas import PaymentMethod
 
 
 class FakeStorage:
@@ -51,3 +54,50 @@ class FakeQueue:
 
     def push_titles(self, user_id: str) -> list[str]:
         return [title for uid, title, _, _ in self.pushes if uid == user_id]
+
+
+class FakePaymentGateway:
+    """Records Stripe calls; `fail` makes the next calls raise like a Stripe error."""
+
+    def __init__(self) -> None:
+        self.intents: dict[str, dict[str, object]] = {}
+        self.calls: list[tuple[str, str, str]] = []  # (action, intent_id, idempotency_key)
+        self.fail = False
+
+    async def create_intent(
+        self,
+        *,
+        ride_id: uuid.UUID,
+        amount: int,
+        currency: str,
+        method: PaymentMethod,
+        idempotency_key: str,
+    ) -> CreatedIntent:
+        if self.fail:
+            raise PaymentGatewayError("stripe down")
+        intent_id = f"pi_test_{uuid.uuid4().hex[:16]}"
+        self.intents[intent_id] = {
+            "ride_id": str(ride_id),
+            "amount": amount,
+            "currency": currency,
+            "method": method,
+            "idempotency_key": idempotency_key,
+        }
+        return CreatedIntent(id=intent_id, client_secret=f"{intent_id}_secret_x")
+
+    async def _record(self, action: str, intent_id: str, idempotency_key: str) -> None:
+        self.calls.append((action, intent_id, idempotency_key))
+        if self.fail:
+            raise PaymentGatewayError("stripe down")
+
+    async def capture(self, intent_id: str, idempotency_key: str) -> None:
+        await self._record("capture", intent_id, idempotency_key)
+
+    async def cancel(self, intent_id: str, idempotency_key: str) -> None:
+        await self._record("cancel", intent_id, idempotency_key)
+
+    async def refund(self, intent_id: str, idempotency_key: str) -> None:
+        await self._record("refund", intent_id, idempotency_key)
+
+    def actions(self) -> list[str]:
+        return [action for action, _, _ in self.calls]

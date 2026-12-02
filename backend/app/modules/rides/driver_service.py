@@ -7,7 +7,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import events
 from app.modules.drivers.schemas import DriverRideAction
 from app.modules.earnings import service as earnings
 from app.modules.notifications.service import notify
@@ -72,13 +71,8 @@ async def confirm_cash(session: AsyncSession, driver_id: str, ride_id: uuid.UUID
     if ride.payment_status == PaymentStatus.CASH_COLLECTED:
         await session.commit()  # releases the row lock; commit keeps loaded attributes
         return ride  # idempotent
-    ride.payment_status = PaymentStatus.CASH_COLLECTED
+    service.change_payment_status(session, ride, PaymentStatus.CASH_COLLECTED)
     await earnings.mark_cash_collected(session, ride)
-    service.queue_message(
-        session,
-        events.ride_channel(ride.id),
-        {"type": "ride.payment", "ride_id": str(ride.id), "payment_status": ride.payment_status},
-    )
     await service.commit(session)
     return ride
 

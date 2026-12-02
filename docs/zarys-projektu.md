@@ -94,7 +94,7 @@ Redis zostaje (**8.10**). Jeśli licencja (RSALv2/SSPLv1/AGPLv3) budziłaby wąt
 | httpx | **0.28.1** | Wywołania Keycloak Admin API, Google Routes/Places, SMSAPI | Async, łatwy do mockowania w testach. |
 | Celery | **5.6.3** | Zadania w tle: timeout ofert, harmonogram rezerwacji (beat), push, SMS | Patrz zmiana #3. |
 | redis-py | **8.1.0** | Klient Redis (GEO, pub/sub) | Oficjalny klient, wspiera asyncio. |
-| stripe (Python) | **16.0.0** | PaymentIntents, webhooki | Oficjalne SDK. |
+| stripe (Python) | **17.1.0** | PaymentIntents, webhooki | Oficjalne SDK (async przez HTTPX). |
 | firebase-admin | **7.7.0** | Wysyłka push przez FCM HTTP v1 | Oficjalne SDK. |
 | azure-storage-blob | **12.31.0** | Generowanie linków SAS do uploadu dokumentów | Oficjalne SDK. |
 | sentry-sdk | **2.71.0** | Błędy i wydajność backendu | Integracja z FastAPI i Celery. |

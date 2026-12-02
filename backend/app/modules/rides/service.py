@@ -36,6 +36,7 @@ from app.modules.rides.schemas import (
     RidePage,
     RidePassengerInfo,
     RideStatus,
+    StripePaymentInit,
 )
 from app.modules.users import service as users_service
 from app.modules.users.models import User
@@ -82,6 +83,21 @@ _TIMESTAMPS = {
 
 _OUTBOX = "ride_outbox"
 _PUSH_OUTBOX = "push_outbox"
+_PAYMENT_FOLLOWUPS = "payment_followups"
+
+P = PaymentStatus
+# Online payment states move only on Stripe webhooks; cash only on the driver's confirmation.
+PAYMENT_TRANSITIONS: dict[PaymentStatus, frozenset[PaymentStatus]] = {
+    P.PENDING: frozenset({P.AUTHORIZED, P.PAID, P.FAILED, P.CANCELLED}),
+    # A failed attempt can be retried in PaymentSheet with the same PaymentIntent.
+    P.FAILED: frozenset({P.AUTHORIZED, P.PAID, P.CANCELLED}),
+    P.AUTHORIZED: frozenset({P.PAID, P.CANCELLED}),
+    P.PAID: frozenset({P.REFUNDED}),
+    P.REFUNDED: frozenset(),
+    P.CANCELLED: frozenset(),
+    P.CASH_DUE: frozenset({P.CASH_COLLECTED}),
+    P.CASH_COLLECTED: frozenset(),
+}
 
 
 class ActorRole(StrEnum):
@@ -148,6 +164,45 @@ def transition(
     # Drivers learn about cancellations even if they are not subscribed to the ride.
     if ride.driver_id and actor.id != ride.driver_id and target in FINAL_STATUSES:
         queue_message(session, events.user_channel(ride.driver_id), message)
+    if ride.payment_method != PaymentMethod.CASH and target in FINAL_STATUSES:
+        # Capture / cancel / refund in Stripe after the commit (payments.reconcile).
+        queue_payment_followup(session, ride.id)
+
+
+def queue_payment_followup(session: AsyncSession, ride_id: uuid.UUID) -> None:
+    followups = session.info.setdefault(_PAYMENT_FOLLOWUPS, [])
+    if ride_id not in followups:
+        followups.append(ride_id)
+
+
+def change_payment_status(session: AsyncSession, ride: RideRow, target: PaymentStatus) -> bool:
+    """The ONLY way to change `payment_status`; notifies `ride.payment`. False = not allowed
+    (e.g. a late webhook after a newer state) or no change."""
+    current = PaymentStatus(ride.payment_status)
+    if target not in PAYMENT_TRANSITIONS[current]:
+        if current != target:
+            log.warning("ride %s: payment %s -> %s ignored", ride.id, current, target)
+        return False
+    ride.payment_status = target
+    queue_message(
+        session,
+        events.ride_channel(ride.id),
+        {"type": "ride.payment", "ride_id": str(ride.id), "payment_status": target},
+    )
+    return True
+
+
+def release_after_payment(session: AsyncSession, ride: RideRow) -> bool:
+    """Payment confirmed for a ride waiting in `requested`: to the board (reservation) or to
+    dispatch. True = the caller starts dispatch after the commit."""
+    if ride.status != S.REQUESTED:
+        return False
+    if ride.scheduled_at is not None:
+        transition(session, ride, S.SCHEDULED, SYSTEM, note="Płatność potwierdzona")
+        board_updated(session, ride.region_id)
+        return False
+    transition(session, ride, S.DISPATCHING, SYSTEM, note="Płatność potwierdzona")
+    return True
 
 
 def board_updated(session: AsyncSession, region_id: uuid.UUID) -> None:
@@ -167,8 +222,10 @@ def queue_push(
 
 
 async def commit(session: AsyncSession) -> None:
-    """Commit, then publish the queued live messages and hand pushes to the worker."""
+    """Commit, then publish the queued live messages, hand pushes to the worker and run the
+    Stripe follow-ups (capture / cancel / refund) of rides that reached a final status."""
     from app.modules.dispatch.queue import get_task_queue  # no import cycle at module load
+    from app.modules.payments import service as payments
 
     await session.commit()
     for channel, message in session.info.pop(_OUTBOX, []):
@@ -178,6 +235,9 @@ async def commit(session: AsyncSession) -> None:
             await get_task_queue().send_push(user_id, title, body, data)
         except Exception:  # pragma: no cover - a broker outage must not fail the request
             log.exception("could not queue push for %s", user_id)
+    for ride_id in session.info.pop(_PAYMENT_FOLLOWUPS, []):
+        # Never fails the request: the payments sweeper retries what did not go through.
+        await payments.reconcile_safely(session, ride_id)
 
 
 async def get_ride(session: AsyncSession, ride_id: uuid.UUID) -> RideRow | None:
@@ -202,11 +262,18 @@ def _not_found() -> HTTPException:
 # --- Passenger operations ---
 
 
-async def create_ride(session: AsyncSession, principal: Principal, data: RideCreate) -> RideRow:
-    if data.payment_method != PaymentMethod.CASH:
+async def create_ride(
+    session: AsyncSession, principal: Principal, data: RideCreate
+) -> tuple[RideRow, StripePaymentInit | None]:
+    """Cash: straight to dispatch / the board. Card, BLIK: a PaymentIntent is created and the
+    ride waits in `requested` until the Stripe webhook confirms the payment."""
+    from app.modules.payments import service as payments  # avoid an import cycle
+
+    online = data.payment_method != PaymentMethod.CASH
+    if online and not payments.online_payments_available():
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Płatności online (karta, BLIK) będą dostępne w etapie 3 — wybierz gotówkę",
+            "Płatności online (karta, BLIK) są niedostępne — wybierz gotówkę",
         )
     user = await users_service.ensure_user(session, principal)
     if get_settings().require_verified_phone and not user.phone_verified:
@@ -248,7 +315,7 @@ async def create_ride(session: AsyncSession, principal: Principal, data: RideCre
         price=quote.price,
         currency="PLN",
         payment_method=data.payment_method,
-        payment_status=PaymentStatus.CASH_DUE,
+        payment_status=PaymentStatus.PENDING if online else PaymentStatus.CASH_DUE,
         distance_m=quote.distance_m,
         duration_s=quote.duration_s,
         route_polyline=quote.route_polyline,
@@ -266,14 +333,18 @@ async def create_ride(session: AsyncSession, principal: Principal, data: RideCre
         )
     )
     await session.flush()
-    passenger = Actor(principal.sub, ActorRole.PASSENGER)
-    if ride.scheduled_at is not None:
-        transition(session, ride, S.SCHEDULED, passenger, at=now)
-        board_updated(session, ride.region_id)
+    payment: StripePaymentInit | None = None
+    if online:
+        payment = await payments.start_payment(session, ride)  # rolls back on Stripe errors
     else:
-        transition(session, ride, S.DISPATCHING, passenger, at=now)
+        passenger = Actor(principal.sub, ActorRole.PASSENGER)
+        if ride.scheduled_at is not None:
+            transition(session, ride, S.SCHEDULED, passenger, at=now)
+            board_updated(session, ride.region_id)
+        else:
+            transition(session, ride, S.DISPATCHING, passenger, at=now)
     await commit(session)
-    return ride
+    return ride, payment
 
 
 async def _has_ongoing_ride(session: AsyncSession, passenger_id: str) -> bool:
@@ -496,5 +567,7 @@ async def to_schema(session: AsyncSession, ride: RideRow, view: str) -> Ride:
     )
 
 
-async def created_response(session: AsyncSession, ride: RideRow) -> RideCreated:
-    return RideCreated(ride=await to_schema(session, ride, "passenger"), payment=None)
+async def created_response(
+    session: AsyncSession, ride: RideRow, payment: StripePaymentInit | None
+) -> RideCreated:
+    return RideCreated(ride=await to_schema(session, ride, "passenger"), payment=payment)

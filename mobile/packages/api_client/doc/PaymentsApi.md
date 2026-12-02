@@ -17,6 +17,8 @@ Method | HTTP request | Description
 
 Webhook Stripe (bez autoryzacji JWT, weryfikacja podpisu)
 
+Obsługiwane zdarzenia: `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`. Inne → 200 bez skutków. Powtórzone `event.id` → 200 bez skutków.
+
 ### Example
 ```dart
 import 'package:podwozka_api/api.dart';

@@ -24,7 +24,7 @@ class RideCreated {
   @JsonKey(name: r'ride', required: true, includeIfNull: false)
   final Ride ride;
 
-  /// Brak dla gotówki
+  /// Karta/BLIK: dane do PaymentSheet. Kurs czeka (`requested`, płatność `pending`) aż webhook Stripe potwierdzi płatność. Brak dla gotówki.
   @JsonKey(name: r'payment', required: true, includeIfNull: true)
   final StripePaymentInit? payment;
 
