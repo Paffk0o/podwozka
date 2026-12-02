@@ -64,6 +64,16 @@ param demoDriverPassword string
 @metadata({ azd: { type: 'generate', config: { length: 24, noSpecial: true } } })
 param demoAdminPassword string
 
+// Stripe (test mode), optional: empty = online payments off (backend then offers cash only).
+// Values come from the azd environment (STRIPE_* in .azure/<env>/.env), see main.parameters.json.
+param stripePublishableKey string = ''
+
+@secure()
+param stripeSecretKey string = ''
+
+@secure()
+param stripeWebhookSecret string = ''
+
 var tags = { 'azd-env-name': environmentName, project: 'podwozka' }
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -94,6 +104,9 @@ module resources 'resources.bicep' = {
     demoPassengerPassword: demoPassengerPassword
     demoDriverPassword: demoDriverPassword
     demoAdminPassword: demoAdminPassword
+    stripePublishableKey: stripePublishableKey
+    stripeSecretKey: stripeSecretKey
+    stripeWebhookSecret: stripeWebhookSecret
   }
 }
 

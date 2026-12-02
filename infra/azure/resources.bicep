@@ -30,6 +30,11 @@ param demoPassengerPassword string
 param demoDriverPassword string
 @secure()
 param demoAdminPassword string
+param stripePublishableKey string
+@secure()
+param stripeSecretKey string
+@secure()
+param stripeWebhookSecret string
 
 var token = uniqueString(subscription().id, resourceGroup().id)
 var placeholderImage = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
@@ -279,6 +284,16 @@ var backendSecrets = [
   { name: 'keycloak-backend-secret', value: keycloakBackendClientSecret }
   { name: 'storage-connection', value: storageConnection }
 ]
+// Container Apps reject empty secret values, so Stripe secrets are added only when set.
+var stripeSecrets = concat(
+  empty(stripeSecretKey) ? [] : [{ name: 'stripe-secret-key', value: stripeSecretKey }],
+  empty(stripeWebhookSecret) ? [] : [{ name: 'stripe-webhook-secret', value: stripeWebhookSecret }]
+)
+var stripeEnv = concat(
+  empty(stripePublishableKey) ? [] : [{ name: 'STRIPE_PUBLISHABLE_KEY', value: stripePublishableKey }],
+  empty(stripeSecretKey) ? [] : [{ name: 'STRIPE_SECRET_KEY', secretRef: 'stripe-secret-key' }],
+  empty(stripeWebhookSecret) ? [] : [{ name: 'STRIPE_WEBHOOK_SECRET', secretRef: 'stripe-webhook-secret' }]
+)
 var backendEnv = [
   { name: 'ENVIRONMENT', value: 'staging' }
   { name: 'DATABASE_URL', secretRef: 'database-url' }
@@ -447,7 +462,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
       // HTTP ingress handles WebSocket upgrades (/ws) as well.
       ingress: { external: true, targetPort: 8000, transport: 'auto', allowInsecure: false }
       registries: registries
-      secrets: backendSecrets
+      secrets: concat(backendSecrets, stripeSecrets)
     }
     template: {
       containers: [
@@ -455,7 +470,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
           name: 'api'
           image: apiImage
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: backendEnv
+          env: concat(backendEnv, stripeEnv)
         }
       ]
       scale: {
@@ -479,7 +494,7 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
     environmentId: environment.id
     configuration: {
       registries: registries
-      secrets: backendSecrets
+      secrets: concat(backendSecrets, stripeSecrets)
     }
     template: {
       containers: [
@@ -497,7 +512,7 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             '--schedule=/tmp/celerybeat-schedule'
           ]
           resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: backendEnv
+          env: concat(backendEnv, stripeEnv)
         }
       ]
       scale: { minReplicas: 1, maxReplicas: 1 }

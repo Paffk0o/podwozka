@@ -151,6 +151,28 @@ export DEMO_PASSENGER_PASSWORD=… DEMO_DRIVER_PASSWORD=… DEMO_ADMIN_PASSWORD=
 uv run --project backend python scripts/demo_flow.py --api "$(azd env get-value API_URL)" --keycloak "$(azd env get-value KEYCLOAK_URL)"
 ```
 
+### Stripe na stagingu
+
+Płatności online (karta, BLIK) działają na stagingu w trybie testowym Stripe. Bez kluczy staging oferuje tylko gotówkę (jak wcześniej). Klucze to dane z zewnętrznego serwisu, więc azd ich **nie generuje**: parametry `stripePublishableKey`, `stripeSecretKey` i `stripeWebhookSecret` (dwa ostatnie `@secure()`) mają w Bicepie domyślną wartość pustą, a `main.parameters.json` mapuje je na zmienne środowiska azd `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (`${NAZWA=}` = pusty ciąg, gdy zmiennej brak — dlatego `azd up --no-prompt` nie pyta). Wartości leżą lokalnie w `.azure/staging/.env` (poza gitem). Sekrety Container Apps `stripe-secret-key` i `stripe-webhook-secret` powstają w `ca-api` i `ca-worker` tylko dla niepustych wartości.
+
+1. W [Stripe Dashboard](https://dashboard.stripe.com/test/webhooks) (tryb testowy) dodaj endpoint `https://<API_URL>/payments/stripe/webhook` (`azd env get-value API_URL`) ze zdarzeniami: `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`.
+2. Skopiuj jego podpisujący sekret `whsec_…`. To inny sekret niż lokalny z `stripe listen` (stripe-cli) — nie używaj go na stagingu.
+3. Ustaw wartości i zastosuj je (nowa rewizja API i workera):
+
+```bash
+azd env set STRIPE_PUBLISHABLE_KEY pk_test_…
+azd env set STRIPE_SECRET_KEY sk_test_…
+azd env set STRIPE_WEBHOOK_SECRET whsec_…
+azd provision
+```
+
+Demo płatności przeciw staging (skrypt czyta `STRIPE_SECRET_KEY` z env, tylko klucze `sk_test_`; hasła kont demo jak w `demo_flow.py`):
+
+```bash
+export STRIPE_SECRET_KEY=sk_test_… DEMO_PASSENGER_PASSWORD=… DEMO_DRIVER_PASSWORD=… DEMO_ADMIN_PASSWORD=…
+uv run --project backend python scripts/demo_payments.py --api "$(azd env get-value API_URL)" --keycloak "$(azd env get-value KEYCLOAK_URL)"
+```
+
 ### Kolejne deploye
 
 Merge do `main` → po zielonym CI workflow [`deploy.yml`](.github/workflows/deploy.yml) loguje się do Azure przez OIDC (bez haseł) i robi `azd deploy` usług `api`, `keycloak`, `worker` + migracje. Usługi `postgres` CI nie wdraża: nowa rewizja kontenera bazy na chwilę nakładałaby się na starą na tym samym wolumenie danych (ryzyko uszkodzenia danych); zmianę obrazu bazy wdraża się świadomie `azd deploy postgres`. Jednorazowo ustaw zmienne repozytorium (wartości z `azd env get-values`):

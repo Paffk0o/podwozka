@@ -11,6 +11,9 @@
     "apiExists": { "value": "${SERVICE_API_RESOURCE_EXISTS=false}" },
     "workerExists": { "value": "${SERVICE_WORKER_RESOURCE_EXISTS=false}" },
     "keycloakExists": { "value": "${SERVICE_KEYCLOAK_RESOURCE_EXISTS=false}" },
+    "stripePublishableKey": { "value": "${STRIPE_PUBLISHABLE_KEY=}" },
+    "stripeSecretKey": { "value": "${STRIPE_SECRET_KEY=}" },
+    "stripeWebhookSecret": { "value": "${STRIPE_WEBHOOK_SECRET=}" },
     "postgresExists": { "value": "${SERVICE_POSTGRES_RESOURCE_EXISTS=false}" }
   }
 }
