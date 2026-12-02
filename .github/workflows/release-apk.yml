@@ -16,16 +16,42 @@ concurrency:
 
 permissions:
   contents: write # gh release create
+  actions: read # gh run view (was the deploy job really run?)
 
 env:
   FLUTTER_VERSION: "3.47.1"
 
 jobs:
+  # "Deploy staging" ends as success also when its deploy job was skipped (no Azure variables),
+  # so check the job itself: publish only what was really deployed.
+  check:
+    name: Deploy job succeeded
+    runs-on: ubuntu-latest
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    steps:
+      - id: deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "deployed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          conclusion="$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select(.name == "azd deploy (staging)") | .conclusion')"
+          if [ "$conclusion" = "success" ]; then
+            echo "deployed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Job deploy ma wynik '$conclusion' - pomijam publikacje APK."
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   apk:
     name: Build and publish APK
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+    needs: check
+    if: needs.check.outputs.deployed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
