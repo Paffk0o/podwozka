@@ -518,7 +518,9 @@ resource migrationJob 'Microsoft.App/jobs@2025-07-01' = {
     configuration: {
       triggerType: 'Manual'
       replicaTimeout: 900
-      replicaRetryLimit: 0
+      // Retries are safe (migrations + seed are idempotent) and cover the first `azd up`, when
+      // the database container is still initialising its data volume.
+      replicaRetryLimit: 2
       manualTriggerConfig: { parallelism: 1, replicaCompletionCount: 1 }
       registries: registries
       secrets: backendSecrets
