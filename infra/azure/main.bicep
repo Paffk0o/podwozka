@@ -22,9 +22,6 @@ param postgresLocation string = ''
 @description('Prefix of the GitHub OIDC `sub` claim. The repo uses immutable subjects (owner/repo with numeric ids): `gh api repos/OWNER/REPO/actions/oidc/customization/sub` (field sub_claim_prefix)')
 param githubOidcSubjectPrefix string = 'repo:Paffk0o@104166675/podwozka@1431542705'
 
-@description('Public address of the admin panel (redirect URI of the admin-panel client, CORS)')
-param adminPanelUrl string = 'http://localhost:5173'
-
 @description('Minimum API replicas: 0 = scale to zero when nobody uses staging (cheapest)')
 @minValue(0)
 param apiMinReplicas int = 0
@@ -34,6 +31,7 @@ param apiExists bool = false
 param workerExists bool = false
 param keycloakExists bool = false
 param postgresExists bool = false
+param adminExists bool = false
 
 // Secrets: generated once by azd and kept in the local .azure/<env>/config.json (git-ignored).
 @secure()
@@ -90,12 +88,12 @@ module resources 'resources.bicep' = {
     postgresLocation: empty(postgresLocation) ? location : postgresLocation
     tags: tags
     githubOidcSubjectPrefix: githubOidcSubjectPrefix
-    adminPanelUrl: adminPanelUrl
     apiMinReplicas: apiMinReplicas
     apiExists: apiExists
     workerExists: workerExists
     keycloakExists: keycloakExists
     postgresExists: postgresExists
+    adminExists: adminExists
     postgresMode: postgresMode
     postgresAdminPassword: postgresAdminPassword
     redisPassword: redisPassword
@@ -116,6 +114,7 @@ output AZURE_RESOURCE_GROUP string = rg.name
 output AZURE_CONTAINER_REGISTRY_ENDPOINT string = resources.outputs.registryLoginServer
 output AZURE_CONTAINER_ENVIRONMENT_NAME string = resources.outputs.environmentName
 output API_URL string = resources.outputs.apiUrl
+output ADMIN_PANEL_URL string = resources.outputs.adminPanelUrl
 output KEYCLOAK_URL string = resources.outputs.keycloakUrl
 output MIGRATION_JOB_NAME string = resources.outputs.migrationJobName
 output API_APP_NAME string = resources.outputs.apiAppName

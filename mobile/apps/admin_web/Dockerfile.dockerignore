@@ -1,0 +1,9 @@
+# Build context is mobile/ (see Dockerfile); BuildKit reads this file next to the Dockerfile.
+**/.dart_tool
+**/build
+**/coverage
+**/.flutter-plugins*
+**/android
+**/ios
+**/*.iml
+**/.idea

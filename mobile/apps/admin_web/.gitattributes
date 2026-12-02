@@ -1,0 +1,2 @@
+# The entrypoint script runs in Linux (nginx image): never check it out with CRLF.
+docker/*.sh text eol=lf

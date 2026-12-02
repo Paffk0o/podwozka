@@ -71,9 +71,12 @@ jobs:
           az config set extension.use_dynamic_install=yes_without_prompt
 
       # Never the postgres service: a new revision would overlap the running database on the
-      # same data volume. Worker goes last — its postdeploy hook runs migrations + seed.
-      - name: azd deploy api, keycloak, worker (+ migrations)
+      # same data volume. Worker's postdeploy hook runs migrations + seed, so the backend is
+      # consistent before the admin panel (static files only) goes out; a failed panel
+      # deployment then cannot leave the API on a new image with an old database schema.
+      - name: azd deploy api, keycloak, worker (+ migrations), admin
         run: |
           azd deploy api --no-prompt
           azd deploy keycloak --no-prompt
           azd deploy worker --no-prompt
+          azd deploy admin --no-prompt

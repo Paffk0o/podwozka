@@ -12,4 +12,4 @@ workspace:
   - packages/core
   - apps/passenger
   - apps/driver
-  # - apps/admin_web   (dodaje Agent DevOps)
+  - apps/admin_web

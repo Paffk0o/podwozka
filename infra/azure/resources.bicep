@@ -5,12 +5,12 @@
 param location string
 param tags object
 param githubOidcSubjectPrefix string
-param adminPanelUrl string
 param apiMinReplicas int
 param apiExists bool
 param workerExists bool
 param keycloakExists bool
 param postgresExists bool
+param adminExists bool
 
 @description('container = PostGIS container in Container Apps (default); flexible = Azure Database for PostgreSQL Flexible Server')
 @allowed(['container', 'flexible'])
@@ -44,6 +44,7 @@ var workerName = 'ca-worker'
 var keycloakName = 'ca-keycloak'
 var redisName = 'ca-redis'
 var postgresName = 'ca-postgres'
+var adminName = 'ca-admin'
 var postgresIsFlexible = postgresMode == 'flexible'
 var migrationJobName = 'job-migrate'
 
@@ -207,6 +208,21 @@ resource storage 'Microsoft.Storage/storageAccounts@2024-01-01' = {
 resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2024-01-01' = {
   parent: storage
   name: 'default'
+  properties: {
+    // The admin panel reads document images (SAS links) from the browser; without CORS the
+    // CanvasKit renderer falls back to a plain <img> element, with it the image is drawn directly.
+    cors: {
+      corsRules: [
+        {
+          allowedOrigins: [adminPanelUrl]
+          allowedMethods: ['GET', 'HEAD']
+          allowedHeaders: ['*']
+          exposedHeaders: ['Content-Type', 'Content-Length']
+          maxAgeInSeconds: 3600
+        }
+      ]
+    }
+  }
 }
 
 // Same name as Settings.azure_storage_container in the backend; private (SAS links only).
@@ -265,6 +281,9 @@ resource environmentPgStorage 'Microsoft.App/managedEnvironments/storages@2026-0
 }
 
 var keycloakUrl = 'https://${keycloakName}.${environment.properties.defaultDomain}'
+var apiUrl = 'https://${apiName}.${environment.properties.defaultDomain}'
+// Fixed address of the admin panel: redirect URI of the Keycloak client `admin-panel`, CORS.
+var adminPanelUrl = 'https://${adminName}.${environment.properties.defaultDomain}'
 // Container mode: plain connection inside the environment (no TLS). Flexible: TLS required.
 var postgresHost = postgresIsFlexible ? postgres!.properties.fullyQualifiedDomainName : postgresName
 var databaseUrl = 'postgresql+asyncpg://${postgresAdmin}:${postgresAdminPassword}@${postgresHost}:5432/podwozka${postgresIsFlexible ? '?ssl=require' : ''}'
@@ -326,10 +345,15 @@ module postgresImageLookup 'modules/fetch-image.bicep' = {
   name: 'fetch-image-postgres'
   params: { name: postgresName, exists: postgresExists }
 }
+module adminImageLookup 'modules/fetch-image.bicep' = {
+  name: 'fetch-image-admin'
+  params: { name: adminName, exists: adminExists }
+}
 var apiImage = apiExists ? apiImageLookup.outputs.image : placeholderImage
 var workerImage = workerExists ? workerImageLookup.outputs.image : placeholderImage
 var postgresImage = postgresExists ? postgresImageLookup.outputs.image : placeholderImage
 var keycloakImage = keycloakExists ? keycloakImageLookup.outputs.image : placeholderImage
+var adminImage = adminExists ? adminImageLookup.outputs.image : placeholderImage
 
 // Redis: a plain container reachable only inside the environment (internal TCP ingress).
 // Volatile data only (positions, pub/sub, Celery queue), so no persistence.
@@ -523,6 +547,39 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
   dependsOn: [appsAcrPull, dbApp, redis, postgresContainer]
 }
 
+// Admin panel (Flutter Web + nginx, mobile/apps/admin_web/Dockerfile). Static files only:
+// scales to zero; the API and Keycloak addresses reach the browser via /config.json.
+// Like ca-api / ca-keycloak, the very first provision runs the placeholder image (port 80)
+// behind targetPort 8080 until `azd deploy admin` puts the real image in.
+resource admin 'Microsoft.App/containerApps@2025-07-01' = {
+  name: adminName
+  location: location
+  tags: union(tags, { 'azd-service-name': 'admin' })
+  identity: identity
+  properties: {
+    environmentId: environment.id
+    configuration: {
+      ingress: { external: true, targetPort: 8080, transport: 'auto', allowInsecure: false }
+      registries: registries
+    }
+    template: {
+      containers: [
+        {
+          name: 'admin'
+          image: adminImage
+          resources: { cpu: json('0.25'), memory: '0.5Gi' }
+          env: [
+            { name: 'API_BASE_URL', value: apiUrl }
+            { name: 'OIDC_ISSUER', value: '${keycloakUrl}/realms/podwozka' }
+          ]
+        }
+      ]
+      scale: { minReplicas: 0, maxReplicas: 1 }
+    }
+  }
+  dependsOn: [appsAcrPull]
+}
+
 // Migrations + idempotent seed. Started by the azd postdeploy hook with the freshly deployed
 // API image (infra/azure/hooks/run_migrations.py); a failed execution fails the deployment.
 resource migrationJob 'Microsoft.App/jobs@2025-07-01' = {
@@ -561,6 +618,7 @@ output registryLoginServer string = registry.properties.loginServer
 output environmentName string = environment.name
 output apiUrl string = 'https://${api.properties.configuration.ingress.fqdn}'
 output keycloakUrl string = keycloakUrl
+output adminPanelUrl string = adminPanelUrl
 output apiAppName string = api.name
 output migrationJobName string = migrationJob.name
 output deployIdentityClientId string = deployIdentity.properties.clientId

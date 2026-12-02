@@ -76,3 +76,34 @@ po zakończeniu `paid` (aplikacja pokazuje „pobrano” na żywo z WebSocket). 
 - Aplikacji kierowcy nie sprawdzano na emulatorze w tym teście (kierowca = skrypt); jej zmianę (notka „opłacone w
   aplikacji”, brak kroku gotówki) pokrywają testy widgetowe.
 
+
+## Etap 3 — panel admina
+
+Test na żywo 2026-12-02: lokalny stack `docker compose up -d`, panel jako obraz Dockera (`podwozka-admin:local`,
+ten sam co na Azure) na `http://localhost:5173`, przeglądarka Chrome (headless, sterowana Playwrightem), okno
+1440×900. Wnioski `kandydat2@` i `kandydat3@podwozka.test` (lokalni użytkownicy testowi z dokumentami PNG w Azurite).
+
+**Wynik: zaliczony.** Logowanie `admin@podwozka.test` przez formularz Keycloaka (Authorization Code + PKCE, klient
+`admin-panel`) → lista oczekujących wniosków → szczegóły z podglądem dokumentów (link SAS `view-url`, obraz w
+`<img>` — Azurite nie ma reguły CORS, renderer przechodzi na element HTML) → zatwierdzenie (rola `driver` w
+Keycloaku), zawieszenie z powodem, odrzucenie z powodem → filtr „Wszystkie” pokazuje nowe statusy. Kursy: 20
+pozycji, kwoty w zł, metody i statusy płatności po polsku, filtr statusu „Brak kierowcy” → 2 kursy. Gminy:
+aktywny cennik Wieliczki i jego wersje. Odświeżenie strony zachowuje sesję (sessionStorage); „Wyloguj” kończy
+sesję w Keycloaku (kolejne logowanie znów pokazuje formularz). `pasazer@podwozka.test` → „Brak uprawnień”.
+
+| # | Ekran | Opis |
+|---|---|---|
+| 27 | Panel | Ekran logowania — [27](27-admin-logowanie.jpg) |
+| 28 | Panel | Wnioski kierowców, filtr „Oczekujące” — [28](28-admin-wnioski.jpg) |
+| 29 | Panel | Podgląd dokumentu (prawo jazdy) z linku SAS tylko do odczytu — [29](29-admin-podglad-dokumentu.jpg) |
+| 30 | Panel | Potwierdzenie „Zatwierdzić kierowcę?” — [30](30-admin-zatwierdz.jpg) |
+| 31 | Panel | Kierowca zawieszony z powodem, akcja „Przywróć” — [31](31-admin-zawieszony.jpg) |
+| 32 | Panel | Odrzucenie wniosku z powodem — [32](32-admin-odrzuc.jpg) |
+| 33 | Panel | Wszystkie wnioski po akcjach (zawieszony, odrzucony, zatwierdzeni) — [33](33-admin-wnioski-wszystkie.jpg) |
+| 34 | Panel | Kursy: kwoty w zł, metoda i status płatności po polsku — [34](34-admin-kursy.jpg) |
+| 35 | Panel | Kursy z filtrem statusu „Brak kierowcy” — [35](35-admin-kursy-filtr.jpg) |
+| 36 | Panel | Gminy i cenniki: aktywny cennik i wersje (tylko odczyt) — [36](36-admin-gminy-cennik.jpg) |
+| 37 | Panel | Konto bez roli `admin` (`pasazer@`) — „Brak uprawnień” — [37](37-admin-brak-uprawnien.jpg) |
+
+Nie sprawdzono na żywo: filtr dat i gminy w kursach, paginacja powyżej 20 kursów, odświeżanie tokenu po wygaśnięciu
+(pokryte testami jednostkowymi), panel na stagingu (wymaga `azd provision` + `azd deploy admin`).
