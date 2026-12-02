@@ -5,6 +5,7 @@
 // ignore_for_file: unused_element
 import 'package:json_annotation/json_annotation.dart';
 
+/// Online payments change ONLY on Stripe webhooks (`payments` module).
 enum PaymentStatus {
   @JsonValue(r'pending')
   pending(r'pending'),
@@ -16,6 +17,8 @@ enum PaymentStatus {
   refunded(r'refunded'),
   @JsonValue(r'failed')
   failed(r'failed'),
+  @JsonValue(r'cancelled')
+  cancelled(r'cancelled'),
   @JsonValue(r'cash_due')
   cashDue(r'cash_due'),
   @JsonValue(r'cash_collected')

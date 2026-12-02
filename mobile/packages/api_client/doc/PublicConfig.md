@@ -12,6 +12,7 @@ Name | Type | Description | Notes
 **stripePublishableKey** | **String** |  | 
 **minAppVersion** | **String** | Starsze wersje muszą się zaktualizować | [optional] [default to '0.1.0']
 **supportPhone** | **String** |  | [optional] 
+**paymentMethods** | [**List&lt;PaymentMethod&gt;**](PaymentMethod.md) | Metody dostępne teraz (bez konfiguracji Stripe tylko `cash`) | [optional] 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

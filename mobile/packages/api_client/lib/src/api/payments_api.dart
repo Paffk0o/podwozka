@@ -16,7 +16,7 @@ class PaymentsApi {
   const PaymentsApi(this._dio);
 
   /// Webhook Stripe (bez autoryzacji JWT, weryfikacja podpisu)
-  ///
+  /// Obsługiwane zdarzenia: &#x60;payment_intent.amount_capturable_updated&#x60;, &#x60;payment_intent.succeeded&#x60;, &#x60;payment_intent.payment_failed&#x60;, &#x60;payment_intent.canceled&#x60;, &#x60;refund.created&#x60;, &#x60;refund.updated&#x60;, &#x60;refund.failed&#x60;. Inne → 200 bez skutków. Powtórzone &#x60;event.id&#x60; → 200 bez skutków.
   ///
   /// Parameters:
   /// * [cancelToken] - A [CancelToken] that can be used to cancel the operation

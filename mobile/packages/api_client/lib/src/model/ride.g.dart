@@ -471,6 +471,7 @@ const _$PaymentStatusEnumMap = {
   PaymentStatus.paid: 'paid',
   PaymentStatus.refunded: 'refunded',
   PaymentStatus.failed: 'failed',
+  PaymentStatus.cancelled: 'cancelled',
   PaymentStatus.cashDue: 'cash_due',
   PaymentStatus.cashCollected: 'cash_collected',
 };
