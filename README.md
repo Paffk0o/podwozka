@@ -99,7 +99,7 @@ Infrastruktura jako kod: [`azure.yaml`](azure.yaml) + [`infra/azure/`](infra/azu
 | Dokumenty kierowców | Storage Account Standard_LRS, kontener `driver-documents` | prywatny, linki SAS z backendu |
 | Obrazy | Container Registry Basic | pull przez tożsamość `id-podwozka-apps` (AcrPull) |
 | Logi | Log Analytics | retencja 30 dni, limit 0,2 GB/dzień |
-| CI/CD | tożsamość `id-podwozka-github` | federated credential dla `main`, Contributor na RG + AcrPush |
+| CI/CD | tożsamość `id-podwozka-github` | federated credential dla `main` (subject w formacie niezmiennym GitHuba: `repo:Paffk0o@<id>/podwozka@<id>:ref:refs/heads/main`), Contributor na RG + AcrPush |
 
 ### Pierwszy deploy
 
