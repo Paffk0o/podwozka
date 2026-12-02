@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient, Response
 from sqlalchemy import func, select, update
 
@@ -507,3 +508,10 @@ def test_required_action(
 ) -> None:
     ride = Ride(payment_method=method, status=ride_status, payment_status=payment_status)
     assert payments.required_action(ride) == action
+
+
+async def test_start_payment_refuses_without_stripe() -> None:
+    async with get_sessionmaker()() as session:
+        with pytest.raises(HTTPException) as error:
+            await payments.start_payment(session, Ride(id=uuid.uuid4(), price=1000))
+    assert error.value.status_code == 422

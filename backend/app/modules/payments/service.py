@@ -71,7 +71,7 @@ async def start_payment(session: AsyncSession, ride: Ride) -> StripePaymentInit:
     the order (the quote stays usable) and answer 502."""
     gateway = get_payment_gateway()
     publishable_key = get_settings().stripe_publishable_key
-    if gateway is None or not publishable_key:  # pragma: no cover - checked by the caller
+    if gateway is None or not publishable_key:  # the caller checks; defensive
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Płatności online niedostępne")
     try:
         intent = await gateway.create_intent(
@@ -219,10 +219,15 @@ async def handle_event(session: AsyncSession, event: dict[str, Any]) -> bool:
     if inserted.first() is None:
         await session.rollback()
         return False
-    ride = await rides.get_ride_for_update(session, payment.ride_id)
-    if ride is None:  # pragma: no cover - FK
-        await session.rollback()
-        return False
+    # The payment row references the ride (FK), so the ride exists.
+    ride = (
+        await session.execute(
+            select(Ride)
+            .where(Ride.id == payment.ride_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
 
     target: PaymentStatus | None = INTENT_EVENTS.get(event_type)
     if event_type in REFUND_EVENTS:

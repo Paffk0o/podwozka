@@ -6,7 +6,7 @@ only when the webhook confirms it.
 """
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Protocol
@@ -45,19 +45,32 @@ class PaymentGateway(Protocol):
     async def refund(self, intent_id: str, idempotency_key: str) -> None: ...
 
 
-class StripeGateway:  # pragma: no cover - talks to Stripe; exercised by scripts/demo_payments.py
-    """Stripe API through the official SDK's async methods (HTTPX client)."""
+class StripeGateway:
+    """Stripe API through the official SDK's async methods (HTTPX client).
 
-    def __init__(self, secret_key: str) -> None:
+    `http_client_factory` lets tests put a fake HTTP transport under the real SDK."""
+
+    def __init__(
+        self,
+        secret_key: str,
+        http_client_factory: Callable[[], stripe.HTTPXClient] = stripe.HTTPXClient,
+        max_network_retries: int = 2,
+    ) -> None:
         self._secret_key = secret_key
+        self._http_client_factory = http_client_factory
+        self._max_network_retries = max_network_retries
 
     @asynccontextmanager
     async def _stripe(self) -> AsyncIterator[stripe.StripeClient]:
         # A client per call: Celery runs every task in a new event loop and an HTTPX pool
         # must not outlive the loop that created it.
-        http = stripe.HTTPXClient()
+        http = self._http_client_factory()
         try:
-            yield stripe.StripeClient(self._secret_key, http_client=http, max_network_retries=2)
+            yield stripe.StripeClient(
+                self._secret_key,
+                http_client=http,
+                max_network_retries=self._max_network_retries,
+            )
         except stripe.StripeError as exc:
             raise PaymentGatewayError(str(exc)) from exc
         finally:
