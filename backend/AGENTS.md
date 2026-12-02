@@ -6,6 +6,7 @@ Przeczytaj najpierw `/AGENTS.md`. Pracujesz tylko w `backend/` (+ eksport do `op
 
 ```bash
 uv sync                                   # zależności
+cp .env.example .env                      # lokalny DATABASE_URL (hasło nie jest w kodzie)
 docker compose up -d db redis keycloak    # z katalogu głównego repo
 uv run alembic upgrade head
 uv run fastapi dev app/main.py            # http://localhost:8000/docs

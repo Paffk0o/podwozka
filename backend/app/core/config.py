@@ -12,7 +12,9 @@ class Settings(BaseSettings):
 
     environment: Literal["local", "test", "staging", "production"] = "local"
 
-    database_url: str = "postgresql+asyncpg://podwozka:podwozka@localhost:5432/podwozka"
+    # No password in code: local credentials come from `.env` (copy `.env.example`) or the
+    # environment (docker compose, CI, Azure).
+    database_url: str = "postgresql+asyncpg://podwozka@localhost:5432/podwozka"
     redis_url: str = "redis://localhost:6379/0"
 
     # OIDC (Keycloak)

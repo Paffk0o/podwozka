@@ -30,9 +30,11 @@ def _operation_id(route: APIRoute) -> str:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    yield
-    await dispose_engine()
-    await close_redis()
+    try:
+        yield
+    finally:
+        await dispose_engine()
+        await close_redis()
 
 
 def create_app() -> FastAPI:
