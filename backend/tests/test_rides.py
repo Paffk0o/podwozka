@@ -106,7 +106,7 @@ async def test_reservation_goes_to_scheduled(
     assert ride["scheduled_at"] is not None
 
 
-async def test_online_payments_are_not_available_yet(
+async def test_online_payments_need_stripe_configuration(
     client: AsyncClient, passenger_headers: dict[str, str]
 ) -> None:
     q = await quote(client, passenger_headers)
@@ -117,7 +117,7 @@ async def test_online_payments_are_not_available_yet(
             json={"quote_id": q["id"], "payment_method": method},
         )
         assert response.status_code == 422
-        assert "etapie 3" in response.json()["detail"]
+        assert "niedostępne" in response.json()["detail"]
 
 
 async def test_quote_rules(

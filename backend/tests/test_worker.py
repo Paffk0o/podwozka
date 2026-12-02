@@ -15,6 +15,13 @@ def test_tasks_run_in_their_own_event_loop() -> None:
     assert worker.reservations_tick() == (0, 0)
 
 
+def test_payments_sweep_task() -> None:
+    assert worker.payments_sweep() == 0  # nothing to do on an empty database
+    schedule = worker.celery_app.conf.beat_schedule
+    assert schedule["payments-sweep"]["task"] == "payments.sweep"
+    assert schedule["payments-sweep"]["schedule"] == 60
+
+
 def test_beat_runs_the_sweeper_often() -> None:
     schedule = worker.celery_app.conf.beat_schedule
     assert schedule["dispatch-sweep"]["task"] == "dispatch.sweep"

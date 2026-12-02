@@ -47,10 +47,18 @@ Zdarzenia:
 ← {"type": "ride.driver_location", "ride_id": "...", "location": {"lat": 50.1, "lng": 19.9},
    "heading": 90, "eta_s": 240, "at": "..."}
 ← {"type": "ride.driver_assigned", "ride_id": "..."}      // pobierz szczegóły: GET /rides/{id}
-← {"type": "ride.payment", "ride_id": "...", "payment_status": "paid"}   // 🔜 etap 3 (Stripe)
+← {"type": "ride.payment", "ride_id": "...", "payment_status": "paid"}
 ```
 
 `ride.driver_location` najwyżej co 3 s.
+
+`ride.payment` ✅ — każda zmiana `payment_status` kursu, na kanale `ride:{id}` (pasażer i przypisany kierowca, jeśli subskrybują kurs). Wartości jak w `PaymentStatus` w OpenAPI. Płatności online zmienia wyłącznie webhook Stripe:
+
+| Karta | BLIK | Gotówka |
+|---|---|---|
+| `pending` → `authorized` (blokada; kurs rusza do dyspozycji) → `paid` (po capture przy `complete`); anulowanie / `no_driver` → `cancelled` (blokada zwolniona) | `pending` → `paid` (kurs rusza do dyspozycji); anulowanie / `no_driver` → `refunded` | `cash_due` → `cash_collected` (kierowca potwierdza) |
+
+`failed` = nieudana próba w PaymentSheet (kurs dalej czeka, można ponowić tym samym `client_secret`). Kurs z kartą/BLIK zaczyna w statusie `requested` i przechodzi do `dispatching`/`scheduled` dopiero po `ride.payment` `authorized` (karta) albo `paid` (BLIK); bez potwierdzenia w 15 min jest anulowany (`ride.status` `cancelled_by_passenger`, powód „Płatność nie została potwierdzona”). Aplikacja subskrybuje kurs od razu po `POST /rides`.
 
 ## 4. Kierowca ✅
 

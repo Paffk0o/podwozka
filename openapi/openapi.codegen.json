@@ -611,7 +611,10 @@
             "description": "Wycena wygasła / wykorzystana albo pasażer ma już aktywny kurs"
           },
           "422": {
-            "description": "Numer telefonu niezweryfikowany albo płatność online (karta, BLIK — dostępne w etapie 3)"
+            "description": "Numer telefonu niezweryfikowany albo płatność online niedostępna (Stripe nieskonfigurowany)"
+          },
+          "502": {
+            "description": "Stripe nie przyjął płatności — spróbuj ponownie"
           }
         }
       },
@@ -2469,6 +2472,7 @@
           "payments"
         ],
         "summary": "Webhook Stripe (bez autoryzacji JWT, weryfikacja podpisu)",
+        "description": "Obsługiwane zdarzenia: `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`. Inne → 200 bez skutków. Powtórzone `event.id` → 200 bez skutków.",
         "operationId": "stripe_webhook",
         "responses": {
           "200": {
@@ -2479,8 +2483,11 @@
               }
             }
           },
-          "501": {
-            "description": "Jeszcze nie zaimplementowane"
+          "400": {
+            "description": "Brak lub błędny podpis `Stripe-Signature`, niepoprawne body"
+          },
+          "503": {
+            "description": "Stripe nieskonfigurowany (brak STRIPE_WEBHOOK_SECRET)"
           }
         }
       }
@@ -3200,10 +3207,12 @@
           "paid",
           "refunded",
           "failed",
+          "cancelled",
           "cash_due",
           "cash_collected"
         ],
-        "title": "PaymentStatus"
+        "title": "PaymentStatus",
+        "description": "Online payments change ONLY on Stripe webhooks (`payments` module)."
       },
       "PhoneVerificationConfirm": {
         "properties": {
@@ -3304,6 +3313,14 @@
             "type": "string",
             "nullable": true,
             "title": "Support Phone"
+          },
+          "payment_methods": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethod"
+            },
+            "type": "array",
+            "title": "Payment Methods",
+            "description": "Metody dostępne teraz (bez konfiguracji Stripe tylko `cash`)"
           }
         },
         "type": "object",
@@ -3769,7 +3786,7 @@
               }
             ],
             "nullable": true,
-            "description": "Brak dla gotówki"
+            "description": "Karta/BLIK: dane do PaymentSheet. Kurs czeka (`requested`, płatność `pending`) aż webhook Stripe potwierdzi płatność. Brak dla gotówki."
           }
         },
         "type": "object",
@@ -3992,7 +4009,7 @@
           "publishable_key"
         ],
         "title": "StripePaymentInit",
-        "description": "Data for Stripe PaymentSheet in the app (`flutter_stripe`)."
+        "description": "Data for Stripe PaymentSheet in the app (`flutter_stripe`).\n\nNo Stripe Customer (saved cards are out of scope), so `customer_id` and\n`ephemeral_key_secret` are null."
       },
       "Tariff": {
         "properties": {

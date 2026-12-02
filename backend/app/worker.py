@@ -20,6 +20,7 @@ from app.core.db import dispose_engine, get_sessionmaker
 from app.core.redis import close_redis
 from app.modules.dispatch import service as dispatch
 from app.modules.notifications.push import get_push_sender
+from app.modules.payments import service as payments
 from app.modules.rides import reservations
 from app.modules.users import service as users_service
 
@@ -32,6 +33,7 @@ celery_app.conf.update(
     beat_schedule={
         "dispatch-sweep": {"task": "dispatch.sweep", "schedule": 10.0},
         "reservations-tick": {"task": "reservations.tick", "schedule": 60.0},
+        "payments-sweep": {"task": "payments.sweep", "schedule": 60.0},
     },
 )
 
@@ -79,3 +81,9 @@ def reservations_tick() -> tuple[int, int]:
 @celery_app.task(name="dispatch.sweep")
 def sweep() -> int:
     return run(dispatch.sweep)
+
+
+@celery_app.task(name="payments.sweep")
+def payments_sweep() -> int:
+    """Unconfirmed payments past the timeout -> cancelled; unconfirmed Stripe calls retried."""
+    return run(payments.sweep)

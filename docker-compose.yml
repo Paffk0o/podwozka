@@ -27,7 +27,11 @@ x-backend: &backend
     # Push (FCM): put the Firebase service-account JSON in ./secrets/ (git-ignored) and set
     # FIREBASE_CREDENTIALS_FILE=/run/secrets/firebase-service-account.json in .env.
     FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE:-}
+    # Stripe (test mode). Card/BLIK need all three; without them only cash is offered.
+    # STRIPE_WEBHOOK_SECRET locally: `docker compose run --rm stripe-cli listen --print-secret`.
     STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+    STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+    STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
     SENTRY_DSN: ${SENTRY_DSN:-}
 
 services:
@@ -160,6 +164,22 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+
+  # Stripe webhooks to the local API (the native stripe.exe is blocked by Windows Application
+  # Control). Optional: `docker compose --profile stripe up -d`.
+  stripe-cli:
+    image: stripe/stripe-cli:v1.55.15
+    profiles: ["stripe"]
+    environment:
+      STRIPE_API_KEY: ${STRIPE_SECRET_KEY:-}
+    command:
+      - listen
+      - --forward-to
+      - api:8000/payments/stripe/webhook
+      - --events
+      - payment_intent.amount_capturable_updated,payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,refund.created,refund.updated,refund.failed
+    depends_on:
+      api: { condition: service_healthy }
 
 volumes:
   pgdata:
