@@ -1,0 +1,79 @@
+name: Deploy staging
+
+# After a green CI run on main: build images, `azd deploy` to Azure Container Apps, then the
+# postdeploy hook runs migrations + seed (Container Apps Job). Infrastructure changes
+# (infra/azure) are applied by hand with `azd provision` — see README, "Staging na Azure".
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for the Azure federated credential (no passwords)
+
+jobs:
+  deploy:
+    name: azd deploy (staging)
+    if: >-
+      vars.AZURE_CLIENT_ID != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_ENV_NAME: ${{ vars.AZURE_ENV_NAME }}
+      AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Exactly the commit CI has tested.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Staging realm is up to date
+        run: python3 infra/keycloak/make_staging_realm.py --check
+
+      # Azure CLI login (used by the postdeploy hook) as the user-assigned managed identity
+      # id-podwozka-github; its federated credential trusts only refs/heads/main of this repo.
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: Azure/setup-azd@v2
+
+      - name: azd login (OIDC)
+        run: >-
+          azd auth login --client-id "$AZURE_CLIENT_ID" --tenant-id "$AZURE_TENANT_ID"
+          --federated-credential-provider github
+
+      # The identity is Contributor on the resource group only, so instead of reading the
+      # subscription-level deployment (`azd env refresh`) the few values azd deploy and the
+      # hook need are set directly (names are fixed in infra/azure/resources.bicep).
+      - name: azd environment
+        run: |
+          azd env new "$AZURE_ENV_NAME" --location "$AZURE_LOCATION" \
+            --subscription "$AZURE_SUBSCRIPTION_ID" --no-prompt
+          azd env set AZURE_RESOURCE_GROUP "rg-podwozka-$AZURE_ENV_NAME"
+          azd env set AZURE_CONTAINER_REGISTRY_ENDPOINT "${{ vars.AZURE_CONTAINER_REGISTRY_ENDPOINT }}"
+          azd env set API_APP_NAME ca-api
+          azd env set MIGRATION_JOB_NAME job-migrate
+          az config set extension.use_dynamic_install=yes_without_prompt
+
+      # Never the postgres service: a new revision would overlap the running database on the
+      # same data volume. Worker goes last — its postdeploy hook runs migrations + seed.
+      - name: azd deploy api, keycloak, worker (+ migrations)
+        run: |
+          azd deploy api --no-prompt
+          azd deploy keycloak --no-prompt
+          azd deploy worker --no-prompt

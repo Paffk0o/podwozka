@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environmentName": { "value": "${AZURE_ENV_NAME}" },
+    "location": { "value": "${AZURE_LOCATION}" },
+    "postgresMode": { "value": "${POSTGRES_MODE=container}" },
+    "postgresLocation": { "value": "${POSTGRES_LOCATION=}" },
+    "adminPanelUrl": { "value": "${ADMIN_PANEL_URL=http://localhost:5173}" },
+    "apiMinReplicas": { "value": "${API_MIN_REPLICAS=0}" },
+    "apiExists": { "value": "${SERVICE_API_RESOURCE_EXISTS=false}" },
+    "workerExists": { "value": "${SERVICE_WORKER_RESOURCE_EXISTS=false}" },
+    "keycloakExists": { "value": "${SERVICE_KEYCLOAK_RESOURCE_EXISTS=false}" },
+    "postgresExists": { "value": "${SERVICE_POSTGRES_RESOURCE_EXISTS=false}" }
+  }
+}

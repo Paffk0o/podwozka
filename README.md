@@ -84,6 +84,107 @@ uv run pytest                 # baza podwozka_test istnieje od pierwszego startu
 
 Patrz [`mobile/README.md`](mobile/README.md) — przy pierwszym uruchomieniu trzeba jednorazowo wygenerować katalogi platform (`flutter create`).
 
+## Staging na Azure
+
+Infrastruktura jako kod: [`azure.yaml`](azure.yaml) + [`infra/azure/`](infra/azure) (Bicep). Wszystko trafia do **jednej** grupy zasobów `rg-podwozka-<env>` (np. `rg-podwozka-staging`); nic poza nią nie jest tworzone ani usuwane.
+
+| Usługa | Zasób | Uwagi |
+|---|---|---|
+| API (`ca-api`) | Container App, obraz z `backend/Dockerfile` | ingress HTTPS (+ WebSocket `/ws`), min. replik `API_MIN_REPLICAS` (domyślnie 0) |
+| Worker + beat (`ca-worker`) | Container App, ten sam obraz | `celery … worker -B`, dokładnie 1 replika (beat nie może się dublować), bez ingressu |
+| Keycloak (`ca-keycloak`) | Container App, obraz z `infra/keycloak/Dockerfile` | `kc.sh build` (postgres, health) + `start --optimized --import-realm`, 1 replika, 0,5 vCPU / 1 GiB |
+| Redis (`ca-redis`) | Container App `redis:8.10.3-alpine` | wewnętrzny ingress TCP 6379 (tylko w środowisku), hasło, bez persystencji |
+| Migracje + seed (`job-migrate`) | Container Apps Job (manual) | uruchamiany przez hook `postdeploy` usługi `worker` (wdrażanej jako ostatnia); błąd joba = błąd deployu |
+| Baza (`ca-postgres`) | Container App, obraz z `infra/postgres/Dockerfile` (`postgis/postgis:18-3.6`) | wewnętrzny ingress TCP 5432, 1 replika, 0,5 vCPU / 1 GiB, bazy `podwozka` i `keycloak`, dane na udziale Azure Files `pgdata` (16 GiB), bez TLS (ruch tylko wewnątrz środowiska). Szczegóły i plan przejścia na Flexible Server: sekcja „Baza danych na stagingu” poniżej |
+| Dokumenty kierowców | Storage Account Standard_LRS, kontener `driver-documents` | prywatny, linki SAS z backendu |
+| Obrazy | Container Registry Basic | pull przez tożsamość `id-podwozka-apps` (AcrPull) |
+| Logi | Log Analytics | retencja 30 dni, limit 0,2 GB/dzień |
+| CI/CD | tożsamość `id-podwozka-github` | federated credential dla `main`, Contributor na RG + AcrPush |
+
+### Pierwszy deploy
+
+Wymagane: Azure CLI, [azd](https://aka.ms/azd), Docker Desktop, Python 3.
+
+```bash
+azd auth login                      # albo: azd config set auth.useAzCliAuth true (po az login)
+azd env new staging --location francecentral --subscription <id-subskrypcji>
+azd up
+```
+
+Region: **francecentral**. Polityka subskrypcji dopuszcza tylko kilka regionów UE. W swedencentral Azure odrzuca utworzenie środowiska Container Apps (`MaxNumberOfEnvironmentsInSubExceeded`, brak pojemności ACA dla subskrypcji studenckiej), a w germanywestcentral subskrypcja nie może tworzyć serwerów PostgreSQL Flexible („Provisioning is restricted in this region”). francecentral obsługuje obie usługi (PG 18, Burstable), więc cały staging jest w jednym regionie.
+
+`azd up` niczego nie pyta, jeśli ustawiono env jak wyżej. Sekrety (hasło Postgresa, Redisa, admina Keycloaka, sekret klienta `podwozka-backend`, hasła kont demo) **generuje azd** przy pierwszym `azd provision` (`@metadata({azd: {type: 'generate'}})` w `main.bicep`) i zapisuje lokalnie w `.azure/staging/config.json` (katalog `.azure/` jest w `.gitignore`). Do Azure trafiają jako sekrety Container Apps. **Nie usuwaj `.azure/`** — ponowne wygenerowanie haseł rozjechałoby się z realmem Keycloaka (import tylko przy pierwszym starcie).
+
+Adresy: `azd env get-value API_URL`, `azd env get-value KEYCLOAK_URL`. Hasła kont demo (`pasazer@`, `kierowca@`, `admin@podwozka.test`):
+
+```bash
+azd env config get infra.parameters.demoPassengerPassword   # też demoDriverPassword, demoAdminPassword, keycloakAdminPassword
+```
+
+Realm staging (`infra/keycloak/staging/realm-podwozka.json`) jest generowany z lokalnego: `python infra/keycloak/make_staging_realm.py` (bez `dev-cli`, użytkowników z `Test1234!`, `dev-backend-secret` i mailpit; sekrety jako `${ENV}` podstawiane przez Keycloak przy imporcie). Po każdej zmianie lokalnego realmu uruchom skrypt ponownie — workflow deployu sprawdza to (`--check`). Kierowca demo startuje jako pasażer; rolę `driver` dostaje przy zatwierdzeniu wniosku (pierwszy bieg demo).
+
+Demo przeciw staging (logowanie Authorization Code + PKCE przez formularz Keycloaka, bo `dev-cli` tu nie ma):
+
+```bash
+export DEMO_PASSENGER_PASSWORD=… DEMO_DRIVER_PASSWORD=… DEMO_ADMIN_PASSWORD=…
+uv run --project backend python scripts/demo_flow.py --api "$(azd env get-value API_URL)" --keycloak "$(azd env get-value KEYCLOAK_URL)"
+```
+
+### Kolejne deploye
+
+Merge do `main` → po zielonym CI workflow [`deploy.yml`](.github/workflows/deploy.yml) loguje się do Azure przez OIDC (bez haseł) i robi `azd deploy` usług `api`, `keycloak`, `worker` + migracje. Usługi `postgres` CI nie wdraża: nowa rewizja kontenera bazy na chwilę nakładałaby się na starą na tym samym wolumenie danych (ryzyko uszkodzenia danych); zmianę obrazu bazy wdraża się świadomie `azd deploy postgres`. Jednorazowo ustaw zmienne repozytorium (wartości z `azd env get-values`):
+
+```bash
+gh variable set AZURE_CLIENT_ID --body "$(azd env get-value GITHUB_DEPLOY_CLIENT_ID)"
+gh variable set AZURE_TENANT_ID --body "$(azd env get-value AZURE_TENANT_ID)"
+gh variable set AZURE_SUBSCRIPTION_ID --body "$(azd env get-value AZURE_SUBSCRIPTION_ID)"
+gh variable set AZURE_ENV_NAME --body staging
+gh variable set AZURE_LOCATION --body "$(azd env get-value AZURE_LOCATION)"
+gh variable set AZURE_CONTAINER_REGISTRY_ENDPOINT --body "$(azd env get-value AZURE_CONTAINER_REGISTRY_ENDPOINT)"
+```
+
+Zmiany w `infra/azure` (Bicep) workflow nie wdraża — po merge uruchom lokalnie `azd provision` (albo `azd up`).
+
+### Usuwanie i koszty
+
+`azd down --purge` usuwa grupę `rg-podwozka-staging` ze wszystkim w środku (łącznie z tożsamościami); `--purge` od razu czyści też miękko usunięte zasoby.
+
+Szacunek miesięczny (ceny PAYG, przy minimalnym ruchu): Container Apps (Postgres, Keycloak, worker, Redis stale włączone; API skaluje do zera) ≈ 25–40 USD, ACR Basic ≈ 5 USD, Azure Files 16 GiB + Log Analytics/Storage ≈ 1–2 USD — **razem ok. 35–50 USD/mies.** (w trybie `flexible`: Postgres B1ms + 32 GB ≈ 16 USD, reszta bez zmian). Gdy staging nie jest potrzebny:
+
+```bash
+az containerapp update -g rg-podwozka-staging -n ca-keycloak --min-replicas 0   # tak samo ca-worker, ca-redis
+# ca-postgres: min-replicas 0 zatrzymuje bazę (dane zostają na Azure Files); przed użyciem wróć do 1
+az containerapp update -g rg-podwozka-staging -n ca-postgres --min-replicas 0 --max-replicas 1
+```
+
+albo po prostu `azd down --purge` i później `azd up` od zera (pusta baza i świeży import realmu).
+
+### Baza danych na stagingu: PostGIS jako kontener (świadome odstępstwo)
+
+Docelowo (zarys, §3.7) baza to Azure Database for PostgreSQL Flexible Server. Subskrypcja **Azure for Students** nie dostaje jednak Burstable B1ms w żadnym dopuszczonym regionie: `SkuNotAvailable` we francecentral (strefy 1, 2, 3), switzerlandnorth, swedencentral i denmarkeast, a w germanywestcentral tworzenie PG Flexible jest zablokowane. Dlatego domyślny tryb (`POSTGRES_MODE=container`) uruchamia **PostgreSQL 18 + PostGIS 3.6 jako kontener w Azure Container Apps** (`ca-postgres`, ten sam obraz co w `docker-compose.yml`, plus init bazy `keycloak`). Dane leżą na udziale Azure Files `pgdata` (konto storage ze stagingu), zamontowanym z `uid=999,gid=999` i prawami 0700, których wymaga Postgres.
+
+Konsekwencje: **brak zarządzanych kopii zapasowych i automatycznych aktualizacji** (kopię robisz ręcznie, np. `pg_dump`, patrz niżej), jedna replika bez HA, wydajność ograniczona przez SMB (Azure Files) — wystarcza dla stagingu, nie dla produkcji. Zmiana hasła admina (`postgresAdminPassword`) nie zmienia hasła w istniejącej bazie (`POSTGRES_PASSWORD` działa tylko przy pierwszym starcie na pustym katalogu). `azd down --purge` kasuje też dane.
+
+**Przejście na Flexible Server** (gdy subskrypcja to umożliwi):
+
+```bash
+# 1. kopia z kontenera (w terminalu kontenera; ścieżka na wolumenie Azure Files)
+az containerapp exec -g rg-podwozka-staging -n ca-postgres --command "sh -c 'pg_dump -U podwozka -Fc podwozka > /var/lib/postgresql/data/podwozka.dump && pg_dump -U podwozka -Fc keycloak > /var/lib/postgresql/data/keycloak.dump'"
+# 2. pobierz oba pliki z udziału pgdata (portal Azure -> Storage -> Udziały plików, albo az storage file download)
+# 3. przełącz tryb i utwórz serwer (tu ewentualnie region z dostępnym B1ms)
+azd env set POSTGRES_MODE flexible
+azd env set POSTGRES_LOCATION <region>        # opcjonalnie
+azd provision                                  # tworzy serwer i bazy, przestawia DATABASE_URL / KC_DB_URL
+# 4. wgraj dane (host: psql-podwozka-<token>.postgres.database.azure.com; dodaj swoje IP w firewallu serwera)
+pg_restore -h <host> -U podwozka -d podwozka --no-owner --clean --if-exists podwozka.dump
+pg_restore -h <host> -U podwozka -d keycloak --no-owner --clean --if-exists keycloak.dump
+# 5. posprzątaj (wdrożenia Bicepa są przyrostowe, więc kontenera i udziału same nie znikną)
+az containerapp delete -g rg-podwozka-staging -n ca-postgres
+az storage share delete --account-name <stpodwozka…> -n pgdata
+```
+
+Migracje Alembica nie są potrzebne ponownie (schemat jest w zrzucie); po przełączeniu API, worker i Keycloak dostają nowe adresy bazy przy `azd provision`, a kolejny `azd deploy` uruchomi migrację jako no-op.
+
 ## Struktura
 
 ```

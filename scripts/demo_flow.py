@@ -3,7 +3,17 @@
     docker compose up -d
     uv run --project backend python scripts/demo_flow.py
 
-Uses local test users and the `dev-cli` Keycloak client (password grant, local only):
+Against staging (Azure):
+
+    uv run --project backend python scripts/demo_flow.py --api https://<api> --keycloak https://<kc>
+
+Logins: locally the `dev-cli` client (password grant, local only); where it does not exist
+(staging) the script logs in like the apps do: Authorization Code + PKCE through the Keycloak
+login form of the public clients (no realm changes needed). Credentials: DEMO_PASSENGER /
+DEMO_DRIVER / DEMO_ADMIN (usernames) and DEMO_PASSENGER_PASSWORD / DEMO_DRIVER_PASSWORD /
+DEMO_ADMIN_PASSWORD (fallback DEMO_PASSWORD, locally Test1234!).
+
+Scenario:
 1. driver application in gmina Wieliczka: vehicle, 4 documents uploaded to Azurite via SAS,
    submit -> admin approves (driver role via Keycloak Admin API) — only on the first run;
 2. driver goes online and sends positions over the WebSocket (Redis GEO);
@@ -15,14 +25,21 @@ Re-runnable: leftovers of an interrupted run are finished or cancelled first.
 Exit code 0 = the whole scenario passed.
 """
 
+import argparse
 import asyncio
+import base64
+import hashlib
+import html
 import io
 import json
 import os
+import re
+import secrets
 import sys
 import time
 from datetime import date
 from typing import Any
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
@@ -30,8 +47,17 @@ from websockets.asyncio.client import ClientConnection, connect
 API = os.environ.get("DEMO_API", "http://localhost:8000")
 WS = API.replace("http", "ws", 1) + "/ws"
 KEYCLOAK = os.environ.get("DEMO_KEYCLOAK", "http://localhost:8080")
-# Password of the local test users from infra/keycloak (README) — not a secret.
+# Password of the local test users from infra/keycloak (README) — not a secret. Staging demo
+# accounts have their own generated passwords (README, "Staging na Azure").
 PASSWORD = os.environ.get("DEMO_PASSWORD", "Test1234!")
+
+# Public PKCE clients of the realm and their registered redirect URIs. The redirect is never
+# followed: the authorization code is read from the Location header.
+PKCE_CLIENTS = {
+    "passenger": ("passenger-app", "pl.podwozka.passenger:/oauthredirect"),
+    "driver": ("driver-app", "pl.podwozka.driver:/oauthredirect"),
+}
+_dev_cli_available: bool | None = None
 
 PICKUP = {"location": {"lat": 49.9837, "lng": 20.0553}, "address": "Rynek Górny 1, Wieliczka"}
 DESTINATION = {"location": {"lat": 50.0617, "lng": 19.9373}, "address": "Rynek Główny, Kraków"}
@@ -61,31 +87,109 @@ def expect(condition: bool, message: str) -> None:
         raise DemoError(message)
 
 
-def token(username: str) -> str:
+def password_for(role: str) -> str:
+    return os.environ.get(f"DEMO_{role.upper()}_PASSWORD") or PASSWORD
+
+
+def token_url() -> str:
+    return f"{KEYCLOAK}/realms/podwozka/protocol/openid-connect/token"
+
+
+def token_dev_cli(username: str, password: str) -> str | None:
+    """Password grant via `dev-cli` (local realm only). None = the client does not exist."""
     response = httpx.post(
-        f"{KEYCLOAK}/realms/podwozka/protocol/openid-connect/token",
+        token_url(),
         data={
             "grant_type": "password",
             "client_id": "dev-cli",
             "username": username,
-            "password": PASSWORD,
+            "password": password,
         },
+        timeout=20,
     )
+    if response.status_code in (400, 401) and response.json().get("error") in (
+        "invalid_client",
+        "unauthorized_client",
+    ):
+        return None
     if response.status_code != 200:
         raise DemoError(f"Keycloak login {username}: {response.status_code} {response.text}")
     access: str = response.json()["access_token"]
     return access
 
 
+def token_pkce(username: str, password: str, client_id: str, redirect_uri: str) -> str:
+    """Authorization Code + PKCE through the Keycloak login form, like the mobile apps."""
+    verifier = secrets.token_urlsafe(48)
+    digest = hashlib.sha256(verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    with httpx.Client(timeout=20, follow_redirects=False) as browser:
+        form = browser.get(
+            f"{KEYCLOAK}/realms/podwozka/protocol/openid-connect/auth",
+            params={
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": "openid",
+                "state": secrets.token_urlsafe(16),
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            },
+        )
+        match = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', form.text)
+        if form.status_code != 200 or match is None:
+            raise DemoError(f"Keycloak login form for {client_id}: HTTP {form.status_code}")
+        action = urljoin(str(form.url), html.unescape(match.group(1)))
+        # Explicit Cookie header: Keycloak marks its cookies Secure, which httpx would not send
+        # back over plain http (local Keycloak).
+        session = "; ".join(f"{name}={value}" for name, value in form.cookies.items())
+        sent = browser.post(
+            action,
+            data={"username": username, "password": password},
+            headers={"Cookie": session},
+        )
+        code = parse_qs(urlsplit(sent.headers.get("location", "")).query).get("code", [""])[0]
+        if sent.status_code not in (302, 303) or not code:
+            raise DemoError(f"Keycloak login {username}: wrong credentials? ({sent.status_code})")
+        response = browser.post(
+            token_url(),
+            data={
+                "grant_type": "authorization_code",
+                "client_id": client_id,
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "code_verifier": verifier,
+            },
+        )
+    if response.status_code != 200:
+        raise DemoError(f"Keycloak token {username}: {response.status_code} {response.text}")
+    access: str = response.json()["access_token"]
+    return access
+
+
+def token(username: str, role: str) -> str:
+    """dev-cli where it exists (local), otherwise PKCE (staging)."""
+    global _dev_cli_available
+    password = password_for(role)
+    if _dev_cli_available is not False:
+        access = token_dev_cli(username, password)
+        _dev_cli_available = access is not None
+        if access is not None:
+            return access
+    client_id, redirect_uri = PKCE_CLIENTS.get(role, PKCE_CLIENTS["passenger"])
+    return token_pkce(username, password, client_id, redirect_uri)
+
+
 class User:
-    def __init__(self, name: str, username: str) -> None:
+    def __init__(self, name: str, username: str, role: str) -> None:
         self.name = name
         self.username = username
+        self.role = role
         self.refresh()
 
     def refresh(self) -> None:
         """Access tokens live 5 min; the driver gets a fresh one after approval (new role)."""
-        self.token = token(self.username)
+        self.token = token(self.username, self.role)
         self.http = httpx.Client(
             base_url=API, headers={"Authorization": f"Bearer {self.token}"}, timeout=20
         )
@@ -182,9 +286,9 @@ def driver_onboarding(driver: User, admin: User, wieliczka: str) -> None:
             upload = httpx.put(
                 slot["upload_url"], content=content, headers=slot["required_headers"]
             )
-            expect(upload.status_code == 201, f"Azurite upload {doc_type}: {upload.status_code}")
+            expect(upload.status_code == 201, f"Blob upload {doc_type}: {upload.status_code}")
             driver.call("POST", f"/drivers/me/documents/{slot['document_id']}/complete")
-        ok("4 dokumenty wysłane bezpośrednio do Blob Storage (Azurite) linkami SAS")
+        ok("4 dokumenty wysłane bezpośrednio do Blob Storage linkami SAS")
         submitted = driver.call("POST", "/drivers/me/application/submit")
         expect(submitted["status"] == "pending", f"submit -> {submitted['status']}")
         ok("wniosek wysłany do weryfikacji (pending)")
@@ -374,9 +478,11 @@ def main() -> int:
     try:
         health = httpx.get(f"{API}/health", timeout=5)
         expect(health.status_code == 200, f"API {API} not healthy")
-        passenger = User("pasażer", "pasazer@podwozka.test")
-        driver = User("kierowca", "kierowca@podwozka.test")
-        admin = User("admin", "admin@podwozka.test")
+        passenger = User(
+            "pasażer", os.environ.get("DEMO_PASSENGER", "pasazer@podwozka.test"), "passenger"
+        )
+        driver = User("kierowca", os.environ.get("DEMO_DRIVER", "kierowca@podwozka.test"), "driver")
+        admin = User("admin", os.environ.get("DEMO_ADMIN", "admin@podwozka.test"), "admin")
         profiles(passenger, driver, admin)
         driver_onboarding(driver, admin, region_id(passenger, "Gmina Wieliczka"))
         clean_leftovers(passenger, driver)
@@ -391,7 +497,19 @@ def main() -> int:
     return 0
 
 
+def parse_args() -> None:
+    global API, WS, KEYCLOAK
+    parser = argparse.ArgumentParser(description="Podwózka end-to-end demo (cash ride).")
+    parser.add_argument("--api", default=API, help="API base URL (env DEMO_API)")
+    parser.add_argument("--keycloak", default=KEYCLOAK, help="Keycloak URL (env DEMO_KEYCLOAK)")
+    args = parser.parse_args()
+    API = args.api.rstrip("/")
+    WS = API.replace("http", "ws", 1) + "/ws"
+    KEYCLOAK = args.keycloak.rstrip("/")
+
+
 if __name__ == "__main__":
+    parse_args()
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1250
         sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]

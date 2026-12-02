@@ -1,0 +1,109 @@
+// Podwózka staging on Azure (azd up). Everything lives in ONE resource group
+// `rg-podwozka-<env>`, so `azd down` removes exactly this group and nothing else.
+targetScope = 'subscription'
+
+@minLength(1)
+@maxLength(20)
+@description('azd environment name, e.g. staging')
+param environmentName string
+
+@description('Region; the subscription policy allows only a few EU regions')
+@allowed(['swedencentral', 'germanywestcentral', 'francecentral', 'switzerlandnorth', 'denmarkeast'])
+param location string
+
+@description('container = PostGIS container in Container Apps (default, works on Azure for Students); flexible = Azure Database for PostgreSQL Flexible Server')
+@allowed(['container', 'flexible'])
+param postgresMode string = 'container'
+
+@description('Region of the PostgreSQL Flexible Server, used only when postgresMode = flexible (empty = same as location). Azure for Students may refuse Burstable B1ms in some regions (SkuNotAvailable).')
+@allowed(['', 'swedencentral', 'germanywestcentral', 'francecentral', 'switzerlandnorth', 'denmarkeast'])
+param postgresLocation string = ''
+
+@description('GitHub repository (owner/name) allowed to deploy from main via OIDC')
+param githubRepository string = 'Paffk0o/podwozka'
+
+@description('Public address of the admin panel (redirect URI of the admin-panel client, CORS)')
+param adminPanelUrl string = 'http://localhost:5173'
+
+@description('Minimum API replicas: 0 = scale to zero when nobody uses staging (cheapest)')
+@minValue(0)
+param apiMinReplicas int = 0
+
+// Set by azd (SERVICE_<NAME>_RESOURCE_EXISTS): keep the deployed image on re-provision.
+param apiExists bool = false
+param workerExists bool = false
+param keycloakExists bool = false
+param postgresExists bool = false
+
+// Secrets: generated once by azd and kept in the local .azure/<env>/config.json (git-ignored).
+@secure()
+@metadata({ azd: { type: 'generate', config: { length: 28, noSpecial: true } } })
+param postgresAdminPassword string
+
+@secure()
+@metadata({ azd: { type: 'generate', config: { length: 28, noSpecial: true } } })
+param redisPassword string
+
+@secure()
+@metadata({ azd: { type: 'generate', config: { length: 28, noSpecial: true } } })
+param keycloakAdminPassword string
+
+@secure()
+@metadata({ azd: { type: 'generate', config: { length: 40, noSpecial: true } } })
+param keycloakBackendClientSecret string
+
+@secure()
+@metadata({ azd: { type: 'generate', config: { length: 20, noSpecial: true } } })
+param demoPassengerPassword string
+
+@secure()
+@metadata({ azd: { type: 'generate', config: { length: 20, noSpecial: true } } })
+param demoDriverPassword string
+
+@secure()
+@metadata({ azd: { type: 'generate', config: { length: 24, noSpecial: true } } })
+param demoAdminPassword string
+
+var tags = { 'azd-env-name': environmentName, project: 'podwozka' }
+
+resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
+  name: 'rg-podwozka-${environmentName}'
+  location: location
+  tags: tags
+}
+
+module resources 'resources.bicep' = {
+  name: 'podwozka-resources'
+  scope: rg
+  params: {
+    location: location
+    postgresLocation: empty(postgresLocation) ? location : postgresLocation
+    tags: tags
+    githubRepository: githubRepository
+    adminPanelUrl: adminPanelUrl
+    apiMinReplicas: apiMinReplicas
+    apiExists: apiExists
+    workerExists: workerExists
+    keycloakExists: keycloakExists
+    postgresExists: postgresExists
+    postgresMode: postgresMode
+    postgresAdminPassword: postgresAdminPassword
+    redisPassword: redisPassword
+    keycloakAdminPassword: keycloakAdminPassword
+    keycloakBackendClientSecret: keycloakBackendClientSecret
+    demoPassengerPassword: demoPassengerPassword
+    demoDriverPassword: demoDriverPassword
+    demoAdminPassword: demoAdminPassword
+  }
+}
+
+output AZURE_LOCATION string = location
+output AZURE_TENANT_ID string = tenant().tenantId
+output AZURE_RESOURCE_GROUP string = rg.name
+output AZURE_CONTAINER_REGISTRY_ENDPOINT string = resources.outputs.registryLoginServer
+output AZURE_CONTAINER_ENVIRONMENT_NAME string = resources.outputs.environmentName
+output API_URL string = resources.outputs.apiUrl
+output KEYCLOAK_URL string = resources.outputs.keycloakUrl
+output MIGRATION_JOB_NAME string = resources.outputs.migrationJobName
+output API_APP_NAME string = resources.outputs.apiAppName
+output GITHUB_DEPLOY_CLIENT_ID string = resources.outputs.deployIdentityClientId
