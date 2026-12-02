@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+# Staging on Azure Container Apps: `azd up` (first time), then GitHub Actions on push to main.
+# Details: README.md, section "Staging na Azure".
+name: podwozka
+infra:
+  provider: bicep
+  path: infra/azure
+  module: main
+services:
+  # Order matters: azd deploys services one by one (api, keycloak, postgres, worker); the
+  # migration hook is attached to `worker`, the last one, so the database already runs its
+  # real image. CI (deploy.yml) deploys api, keycloak and worker only — never postgres.
+  api:
+    project: ./backend
+    language: python
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+  keycloak:
+    project: ./infra/keycloak
+    language: docker
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+  # PostGIS container (staging, postgresMode=container); see infra/azure/resources.bicep.
+  # Redeploying it creates a new revision that briefly overlaps the old one on the same data
+  # volume: deploy it only on purpose (`azd up` the first time, then `azd deploy postgres`).
+  postgres:
+    project: ./infra/postgres
+    language: docker
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+  # Same backend image: Celery worker + beat (command set in infra/azure/resources.bicep).
+  worker:
+    project: ./backend
+    language: python
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+    hooks:
+      # Migrations + seed as an Azure Container Apps Job with the freshly deployed API image;
+      # a failed job execution fails `azd deploy` / `azd up`.
+      postdeploy:
+        windows:
+          shell: pwsh
+          run: python ../infra/azure/hooks/run_migrations.py
+          continueOnError: false
+          interactive: false
+        posix:
+          shell: sh
+          run: python3 ../infra/azure/hooks/run_migrations.py
+          continueOnError: false
+          interactive: false

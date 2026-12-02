@@ -46,3 +46,6 @@ fastlane/test_output
 # Klucze montowane do kontenerów (np. Firebase) — nigdy do repo
 secrets/*
 !secrets/README.md
+
+# azd: local environments (deployment outputs, generated secrets)
+.azure/

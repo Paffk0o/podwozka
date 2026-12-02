@@ -52,6 +52,7 @@ Podwózka to system typu Uber/Bolt dla gmin, w których duże platformy nie dzia
 | 8 | Nawigacja kierowcy przez **przekazanie trasy** do Google Maps/Waze (`url_launcher`) | Własna nawigacja zakręt po zakręcie to osobny produkt; kierowcy i tak jej używają. |
 | 9 | Dodane **Azure Blob Storage** | Potrzebne do zdjęć dokumentów kierowców (upload bezpośrednio z aplikacji przez krótkotrwały link SAS). |
 | 10 | Active Directory (LDAP) → **rozszerzenie** | W MVP Entra ID przez identity brokering. Federacja LDAP z AD jako drugi etap (wymaga działającego AD). |
+| 11 | Staging na Azure: **PostgreSQL + PostGIS jako kontener w Azure Container Apps** zamiast Flexible Servera (odstępstwo, 2.12.2026) | Subskrypcja Azure for Students zwraca `SkuNotAvailable` dla Burstable B1ms we wszystkich dopuszczonych regionach (francecentral strefy 1–3, switzerlandnorth, swedencentral, denmarkeast), a w germanywestcentral tworzenie PG Flexible jest zablokowane. Konsekwencje: brak zarządzanych kopii zapasowych i aktualizacji, dane na Azure Files, jedna replika. Tryb `POSTGRES_MODE=flexible` w Bicepie zostaje jako gotowe przejście (`pg_dump`/`pg_restore`, opis w README, „Staging na Azure”). Produkcja nadal na Flexible Server. |
 
 Redis zostaje (**8.10**). Jeśli licencja (RSALv2/SSPLv1/AGPLv3) budziłaby wątpliwości przy komercjalizacji, **Valkey 9.1** jest zamiennikiem bez zmian w kodzie.
 
@@ -140,7 +141,7 @@ Redis zostaje (**8.10**). Jeśli licencja (RSALv2/SSPLv1/AGPLv3) budziłaby wąt
 | SonarQube Cloud | usługa | Analiza statyczna Python + Dart, pokrycie, Quality Gate | Patrz zmiana #4. Do skanowania Darta `sonarqube-scan-action` w wersji ≥ v6. |
 | Dependabot | usługa GitHub | Aktualizacje zależności (pip, pub, Docker, Actions) | Wbudowany w GitHub; ważny przy Keycloaku bez LTS. |
 | Azure Container Apps | usługa (plan Consumption) | Hosting: API, worker, Keycloak, Redis, panel admina (nginx) | Kontenery bez Kubernetesa, scale-to-zero, wsparcie WebSocketów. Darmowo co miesiąc: 180 tys. vCPU-s, 360 tys. GiB-s, 2 mln żądań. |
-| Azure Database for PostgreSQL – Flexible Server | PG 18 | Zarządzana baza z PostGIS | Kopie zapasowe i aktualizacje po stronie Azure. |
+| Azure Database for PostgreSQL – Flexible Server | PG 18 | Zarządzana baza z PostGIS (docelowo; staging: patrz zmiana #11) | Kopie zapasowe i aktualizacje po stronie Azure. |
 | Azure Blob Storage | usługa | Dokumenty kierowców | Patrz zmiana #9. |
 | Fastlane | **2.240.1** | Podpisywanie i wysyłka buildów: TestFlight, Firebase App Distribution | Standard automatyzacji mobile w CI. |
 | Firebase App Distribution / TestFlight | usługi | Dystrybucja testowa Android / iOS | Bez przeglądu w sklepach na etapie MVP (TestFlight dla testerów wewnętrznych). |

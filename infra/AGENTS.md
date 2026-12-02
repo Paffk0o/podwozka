@@ -20,7 +20,8 @@ Przeczytaj najpierw `/AGENTS.md`. Twój obszar: `infra/`, `.github/`, `docker-co
 - `mobile.yml`: format, analyze, test z pokryciem (lcov) dla pakietów i aplikacji.
 - `contract.yml`: eksport OpenAPI + porównanie z commitem (rozjazd = błąd).
 - `sonar.yml`: analiza SonarQube Cloud (Python + Dart), Quality Gate jako wymagany status.
-- Do zrobienia: deploy staging na Azure Container Apps (logowanie OIDC, bez haseł), ACA Job z migracjami, Fastlane → Firebase App Distribution / TestFlight.
+- `deploy.yml`: po zielonym CI na `main` → OIDC (tożsamość `id-podwozka-github`) → `azd deploy` + ACA Job z migracjami. Infrastruktura: `azure.yaml` + `infra/azure/` (Bicep), opis w README („Staging na Azure”). Po zmianie `realm-podwozka.json` uruchom `python infra/keycloak/make_staging_realm.py`.
+- Do zrobienia: Fastlane → Firebase App Distribution / TestFlight.
 
 Sekrety wyłącznie w GitHub Secrets / Azure. Akcje przypinaj do wersji głównej (`@v4`) lub SHA.
 
