@@ -308,26 +308,28 @@ var backendEnv = [
 ]
 
 // On re-provision keep the image azd deployed; the very first provision uses a placeholder.
-resource existingApi 'Microsoft.App/containerApps@2025-07-01' existing = if (apiExists) {
-  name: apiName
+// The lookup runs in a nested module (see modules/fetch-image.bicep) to avoid a circular
+// dependency between the `existing` reference and the app deployed under the same name.
+module apiImageLookup 'modules/fetch-image.bicep' = {
+  name: 'fetch-image-api'
+  params: { name: apiName, exists: apiExists }
 }
-resource existingWorker 'Microsoft.App/containerApps@2025-07-01' existing = if (workerExists) {
-  name: workerName
+module workerImageLookup 'modules/fetch-image.bicep' = {
+  name: 'fetch-image-worker'
+  params: { name: workerName, exists: workerExists }
 }
-resource existingKeycloak 'Microsoft.App/containerApps@2025-07-01' existing = if (keycloakExists) {
-  name: keycloakName
+module keycloakImageLookup 'modules/fetch-image.bicep' = {
+  name: 'fetch-image-keycloak'
+  params: { name: keycloakName, exists: keycloakExists }
 }
-resource existingPostgres 'Microsoft.App/containerApps@2025-07-01' existing = if (postgresExists) {
-  name: postgresName
+module postgresImageLookup 'modules/fetch-image.bicep' = {
+  name: 'fetch-image-postgres'
+  params: { name: postgresName, exists: postgresExists }
 }
-var apiImage = apiExists ? existingApi!.properties.template.containers[0].image : placeholderImage
-var workerImage = workerExists ? existingWorker!.properties.template.containers[0].image : placeholderImage
-var postgresImage = postgresExists
-  ? existingPostgres!.properties.template.containers[0].image
-  : placeholderImage
-var keycloakImage = keycloakExists
-  ? existingKeycloak!.properties.template.containers[0].image
-  : placeholderImage
+var apiImage = apiExists ? apiImageLookup.outputs.image : placeholderImage
+var workerImage = workerExists ? workerImageLookup.outputs.image : placeholderImage
+var postgresImage = postgresExists ? postgresImageLookup.outputs.image : placeholderImage
+var keycloakImage = keycloakExists ? keycloakImageLookup.outputs.image : placeholderImage
 
 // Redis: a plain container reachable only inside the environment (internal TCP ingress).
 // Volatile data only (positions, pub/sub, Celery queue), so no persistence.
