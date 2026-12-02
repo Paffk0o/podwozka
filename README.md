@@ -157,14 +157,20 @@ Płatności online (karta, BLIK) działają na stagingu w trybie testowym Stripe
 
 1. W [Stripe Dashboard](https://dashboard.stripe.com/test/webhooks) (tryb testowy) dodaj endpoint `https://<API_URL>/payments/stripe/webhook` (`azd env get-value API_URL`) ze zdarzeniami: `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`.
 2. Skopiuj jego podpisujący sekret `whsec_…`. To inny sekret niż lokalny z `stripe listen` (stripe-cli) — nie używaj go na stagingu.
-3. Ustaw wartości i zastosuj je (nowa rewizja API i workera):
+3. Ustaw wartości i zastosuj je:
 
 ```bash
 azd env set STRIPE_PUBLISHABLE_KEY pk_test_…
 azd env set STRIPE_SECRET_KEY sk_test_…
 azd env set STRIPE_WEBHOOK_SECRET whsec_…
 azd provision
+# zmiana WARTOŚCI sekretu Container Apps nie tworzy nowej rewizji — działające kontenery
+# mają starą wartość do restartu:
+az containerapp revision restart -g rg-podwozka-staging -n ca-api --revision "$(az containerapp revision list -g rg-podwozka-staging -n ca-api --query '[?properties.active].name | [0]' -o tsv)"
+az containerapp revision restart -g rg-podwozka-staging -n ca-worker --revision "$(az containerapp revision list -g rg-podwozka-staging -n ca-worker --query '[?properties.active].name | [0]' -o tsv)"
 ```
+
+Uwaga: sekret wklejony ze spacją na końcu daje na każdy webhook `400` (zły podpis) — `whsec_…` ma 38 znaków.
 
 Demo płatności przeciw staging (skrypt czyta `STRIPE_SECRET_KEY` z env, tylko klucze `sk_test_`; hasła kont demo jak w `demo_flow.py`):
 
