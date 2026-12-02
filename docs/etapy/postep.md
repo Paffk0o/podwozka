@@ -48,3 +48,20 @@ Pamięć między sesjami agenta. Po każdym zmergowanym PR: odhacz zadanie i dop
 
 ### Koniec etapu
 - [x] Raport dla właściciela (co działa, uruchomienie od zera, znane problemy, etap 3) — w rozmowie 19.11.2026
+
+## Etap 3 — domknięcie (staging, płatności, panel, oddanie)
+
+Zasady: punkty po kolei, mały PR na punkt, merge po zielonym CI. Azure: tylko grupa zasobów Podwózki (nie ruszać `RG-ZBIERACZ` / `vm-zbieracz`), najtańsze rozmiary, region dopuszczony polityką (swedencentral).
+
+### Zakres
+- [ ] 1. Quality Gate: projekt w SonarQube Cloud, `SONAR_TOKEN` w sekretach, `sonar-project.properties`, status SonarQube wymagany w rulesecie `main`, Quality Gate zielony (brakujące testy, bez wyłączania reguł)
+- [ ] 2. Deploy jedną komendą: `azd up` (Bicep w `infra/azure`, `azure.yaml`) — API, worker+beat, Keycloak (`kc.sh build`, `--optimized`), Redis (kontener), Postgres Flexible B1ms + PostGIS, Blob Storage, migracje + seed; realm staging bez dev-cli/haseł testowych/dev-sekretów, konta demo z sekretów, scope `kc-admin-api`; `azd down` usuwa wszystko; merge do main → `azd deploy` (OIDC, federated credentials); README; `scripts/demo_flow.py` przechodzi przeciw staging
+- [ ] 3. Stripe (test), karta + BLIK: PaymentIntent (karta: manual capture po zakończeniu; BLIK: pobranie przy zamówieniu, zwrot przy anulowaniu bez winy pasażera), webhook (podpis, idempotencja po `event.id`) jako jedyne źródło stanu, WS `ride.payment`; aplikacja: PaymentSheet, klucz publiczny z `GET /config`; webhook lokalnie Stripe CLI, staging przez Dashboard
+- [ ] 4. Panel admina (`mobile/apps/admin_web`, Flutter Web): logowanie OIDC na web, wnioski kierowców z podglądem dokumentów (zatwierdź/odrzuć/zawieś), kursy z filtrami, gminy i cenniki (odczyt); nginx w ACA przez `azd up`; workspace + CI
+- [ ] 5. APK: GitHub Actions buduje APK obu aplikacji (staging) i publikuje GitHub Release po udanym deployu z main
+- [ ] 6. Push FCM (3 powiadomienia: nowa oferta, kierowca przypisany, kierowca na miejscu), `google-services.json` tylko z sekretów, rejestracja tokenów w obu aplikacjach
+- [ ] 7. Oddanie: README od zera, zaktualizowany `docs/zarys-projektu.md` (decyzje i odstępstwa), `docs/demo.md`, uporządkowany `docs/ai-log.md`, `docs/obrona.md` (po 10 pytań: Mobile, Backend, DevOps)
+- [ ] 8. (opcjonalnie, maks. 2 h) Entra ID jako Identity Provider dla `admin-panel` albo opis jako rozszerzenie
+
+### Notatki dla kolejnej sesji
+- (uzupełniaj tu, co zostało w bieżącym punkcie)
