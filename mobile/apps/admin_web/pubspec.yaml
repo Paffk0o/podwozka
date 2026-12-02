@@ -1,0 +1,34 @@
+name: podwozka_admin
+description: Panel administratora Podwózki (Flutter Web)
+publish_to: none
+version: 0.1.0+1
+resolution: workspace
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.11.1
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.4
+  http: ^1.6.0
+  intl: ^0.20.3
+  # OIDC (Authorization Code + PKCE) on the web — flutter_appauth has no web support.
+  # Why this package: mobile/README.md, section „Panel admina”.
+  openid_client: ^0.4.10+2
+  podwozka_api:
+    path: ../../packages/api_client
+  podwozka_core:
+    path: ../../packages/core
+  url_launcher: ^6.3.3
+  web: ^1.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
