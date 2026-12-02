@@ -181,6 +181,20 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
+  # Admin panel (Flutter Web + nginx) on http://localhost:5173, the same image as on Azure.
+  # Optional: `docker compose --profile admin up -d --build admin`. The browser talks to the
+  # API and Keycloak directly, hence localhost addresses (written to /config.json at start).
+  admin:
+    build:
+      context: ./mobile
+      dockerfile: apps/admin_web/Dockerfile
+    image: podwozka-admin:local
+    profiles: ["admin"]
+    environment:
+      API_BASE_URL: http://localhost:8000
+      OIDC_ISSUER: http://localhost:8080/realms/podwozka
+    ports: ["5173:8080"]
+
 volumes:
   pgdata:
   azurite:

@@ -112,15 +112,32 @@ jobs:
         run: flutter analyze
       - name: Testy z pokryciem
         run: |
-          for pkg in packages/core apps/passenger apps/driver; do
+          for pkg in packages/core apps/passenger apps/driver apps/admin_web; do
             (cd "$pkg" && flutter test --coverage)
             # Ścieżki w lcov względem katalogu głównego repo (dla SonarQube)
             sed -i "s|^SF:|SF:mobile/$pkg/|" "$pkg/coverage/lcov.info"
           done
+      - name: Build panelu admina (Flutter Web)
+        working-directory: mobile/apps/admin_web
+        run: flutter build web --release --no-web-resources-cdn
       - uses: actions/upload-artifact@v7
         with:
           name: coverage-mobile
           path: mobile/**/coverage/lcov.info
+
+  infra:
+    name: Infra (skrypty, Bicep)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Testy skryptów Keycloaka
+        run: python3 -m unittest discover -s infra/keycloak -p "test_*.py" -v
+      - name: Realm stagingu aktualny
+        run: python3 infra/keycloak/make_staging_realm.py --check
+      - name: Bicep się kompiluje
+        run: az bicep build --file infra/azure/main.bicep --stdout > /dev/null
 
   sonar:
     name: SonarQube Cloud (Quality Gate)

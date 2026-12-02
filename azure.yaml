@@ -7,9 +7,10 @@ infra:
   path: infra/azure
   module: main
 services:
-  # Order matters: azd deploys services one by one (api, keycloak, postgres, worker); the
-  # migration hook is attached to `worker`, the last one, so the database already runs its
-  # real image. CI (deploy.yml) deploys api, keycloak and worker only — never postgres.
+  # Order matters: azd deploys services one by one (api, keycloak, postgres, worker, admin);
+  # the migration hook is attached to `worker`, after the database runs its real image. The
+  # admin panel goes last: it only serves static files, and a failure there must not stop
+  # the migrations. CI (deploy.yml) deploys api, keycloak, worker and admin — never postgres.
   api:
     project: ./backend
     language: python
@@ -52,3 +53,12 @@ services:
           run: python3 ../infra/azure/hooks/run_migrations.py
           continueOnError: false
           interactive: false
+  # Admin panel (Flutter Web + nginx). Build context = mobile/ (pub workspace with
+  # packages/core and packages/api_client); `context` is relative to `project`.
+  admin:
+    project: ./mobile/apps/admin_web
+    language: docker
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+      context: ../..

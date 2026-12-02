@@ -6,7 +6,6 @@
     "location": { "value": "${AZURE_LOCATION}" },
     "postgresMode": { "value": "${POSTGRES_MODE=container}" },
     "postgresLocation": { "value": "${POSTGRES_LOCATION=}" },
-    "adminPanelUrl": { "value": "${ADMIN_PANEL_URL=http://localhost:5173}" },
     "apiMinReplicas": { "value": "${API_MIN_REPLICAS=0}" },
     "apiExists": { "value": "${SERVICE_API_RESOURCE_EXISTS=false}" },
     "workerExists": { "value": "${SERVICE_WORKER_RESOURCE_EXISTS=false}" },
@@ -14,6 +13,7 @@
     "stripePublishableKey": { "value": "${STRIPE_PUBLISHABLE_KEY=}" },
     "stripeSecretKey": { "value": "${STRIPE_SECRET_KEY=}" },
     "stripeWebhookSecret": { "value": "${STRIPE_WEBHOOK_SECRET=}" },
-    "postgresExists": { "value": "${SERVICE_POSTGRES_RESOURCE_EXISTS=false}" }
+    "postgresExists": { "value": "${SERVICE_POSTGRES_RESOURCE_EXISTS=false}" },
+    "adminExists": { "value": "${SERVICE_ADMIN_RESOURCE_EXISTS=false}" }
   }
 }

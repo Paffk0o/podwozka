@@ -17,7 +17,7 @@ Przeczytaj najpierw `/AGENTS.md`. Twój obszar: `infra/`, `.github/`, `docker-co
 ## CI/CD (GitHub Actions)
 
 - `backend.yml`: ruff, mypy, pytest z usługami Postgres+PostGIS i Redis, pokrycie XML.
-- `mobile.yml`: format, analyze, test z pokryciem (lcov) dla pakietów i aplikacji.
+- `ci.yml` (job Mobile): format, analyze, test z pokryciem (lcov) dla pakietów i aplikacji (także `admin_web` + `flutter build web`); job Infra: testy skryptów Keycloaka, realm stagingu, `az bicep build`.
 - `contract.yml`: eksport OpenAPI + porównanie z commitem (rozjazd = błąd).
 - `sonar.yml`: analiza SonarQube Cloud (Python + Dart), Quality Gate jako wymagany status.
 - `deploy.yml`: po zielonym CI na `main` → OIDC (tożsamość `id-podwozka-github`) → `azd deploy` + ACA Job z migracjami. Infrastruktura: `azure.yaml` + `infra/azure/` (Bicep), opis w README („Staging na Azure”). Po zmianie `realm-podwozka.json` uruchom `python infra/keycloak/make_staging_realm.py`.
@@ -27,4 +27,8 @@ Sekrety wyłącznie w GitHub Secrets / Azure. Akcje przypinaj do wersji główne
 
 ## Panel admina (`mobile/apps/admin_web`, Flutter Web)
 
-Używa `packages/core` (logowanie PKCE przez klienta `admin-panel`) i `packages/api_client` (tag `admin`). Ekrany: wnioski kierowców (podgląd dokumentów przez `view-url`, zatwierdź/odrzuć), regiony (import GeoJSON granicy gminy), cenniki (wersje), kursy (filtry). Zasady Fluttera: `mobile/AGENTS.md`.
+- Używa `packages/core` (interfejsy `OidcClient`/`TokenStorage`, Dio z tokenem) i `packages/api_client` (tag `admin`). Własny `OidcClient` dla web: `openid_client` (protokół, PKCE) + `BrowserEnvironment` (przekierowania, `sessionStorage`) — oba za interfejsami, testy na VM z fake'ami. Uzasadnienie pakietu: `mobile/README.md`.
+- Ekrany: wnioski kierowców (filtr statusu, podgląd dokumentów przez `view-url`, zatwierdź / odrzuć / zawieś / przywróć), kursy (filtry `GET /admin/rides`, paginacja), gminy i cenniki (tylko odczyt). Bez edycji cenników i importu GeoJSON (poza zakresem etapu 3). Dostęp tylko z rolą `admin`.
+- Obraz: `Dockerfile` (kontekst `mobile/`, workspace), nginx bez roota na 8080; `docker/40-admin-config.sh` generuje przy starcie `/config.json` i CSP z `API_BASE_URL` / `OIDC_ISSUER`. Lokalnie: `docker compose --profile admin up -d --build admin` → `http://localhost:5173`.
+- Azure: `ca-admin` (Bicep, `azd deploy admin`), adres `https://ca-admin.<domena>` liczony w Bicepie → `ADMIN_PANEL_URL` Keycloaka, `CORS_ORIGINS` API, CORS Blob. Istniejący realm: `infra/keycloak/sync_admin_panel_client.py` (idempotentny, Admin API; testy: `python -m unittest discover -s infra/keycloak -p "test_*.py"`).
+- CI: panel w jobie Mobile (format, analiza, testy z lcov, `flutter build web`), job Infra (testy skryptów Keycloaka, `make_staging_realm.py --check`, `az bicep build`). Zasady Fluttera: `mobile/AGENTS.md`.
