@@ -1,0 +1,135 @@
+name: Release APK (staging)
+
+# After a green "Deploy staging" run on main (and on demand): build signed release APKs of the
+# passenger and driver apps pointed at staging and publish them as a GitHub pre-release.
+# Nothing goes to Google Play. Setup of secrets/variables: README, "Pobranie APK".
+on:
+  workflow_run:
+    workflows: [Deploy staging]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
+permissions:
+  contents: write # gh release create
+
+env:
+  FLUTTER_VERSION: "3.47.1"
+
+jobs:
+  apk:
+    name: Build and publish APK
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      API_BASE_URL: ${{ vars.STAGING_API_URL }}
+      OIDC_ISSUER: ${{ vars.STAGING_OIDC_ISSUER }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Exactly the commit that was deployed (workflow_run) or the dispatched ref.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Configuration is present
+        run: |
+          missing=""
+          for v in API_BASE_URL OIDC_ISSUER ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD \
+                   ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Brak konfiguracji:$missing (zmienne STAGING_API_URL / STAGING_OIDC_ISSUER, sekrety ANDROID_*) - README, Pobranie APK."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/apps/*/android/**/*.gradle*
+            mobile/apps/*/android/gradle/wrapper/gradle-wrapper.properties
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Release keystore
+        run: |
+          keystore="$RUNNER_TEMP/release.jks"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          echo "ANDROID_KEYSTORE_FILE=$keystore" >> "$GITHUB_ENV"
+
+      - run: cd mobile && flutter pub get
+
+      - name: Version
+        id: version
+        run: |
+          name="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' mobile/apps/passenger/pubspec.yaml)"
+          drv="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' mobile/apps/driver/pubspec.yaml)"
+          if [ -z "$name" ] || [ "$name" != "$drv" ]; then
+            echo "::error::Wersje w pubspec.yaml aplikacji roznia sie albo ich brak ($name / $drv)"
+            exit 1
+          fi
+          {
+            echo "name=$name"
+            echo "tag=staging-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build passenger APK
+        working-directory: mobile/apps/passenger
+        run: >-
+          flutter build apk --release
+          --build-name "${{ steps.version.outputs.name }}"
+          --build-number "${{ github.run_number }}"
+          --dart-define=API_BASE_URL="$API_BASE_URL"
+          --dart-define=OIDC_ISSUER="$OIDC_ISSUER"
+          --dart-define=ALLOW_INSECURE_HTTP=false
+
+      - name: Build driver APK
+        working-directory: mobile/apps/driver
+        run: >-
+          flutter build apk --release
+          --build-name "${{ steps.version.outputs.name }}"
+          --build-number "${{ github.run_number }}"
+          --dart-define=API_BASE_URL="$API_BASE_URL"
+          --dart-define=OIDC_ISSUER="$OIDC_ISSUER"
+          --dart-define=ALLOW_INSECURE_HTTP=false
+
+      - name: Publish pre-release
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          mkdir dist
+          cp mobile/apps/passenger/build/app/outputs/flutter-apk/app-release.apk "dist/podwozka-pasazer-$VERSION.apk"
+          cp mobile/apps/driver/build/app/outputs/flutter-apk/app-release.apk "dist/podwozka-kierowca-$VERSION.apk"
+          cat > notes.md <<NOTES
+          Wersje testowe aplikacji Podwózka podłączone do **stagingu** (nie do produkcji).
+
+          - Commit: \`$SHA\`
+          - Wersja: $VERSION (build ${{ github.run_number }})
+          - API: $API_BASE_URL
+          - Keycloak: $OIDC_ISSUER
+
+          Instalacja: pobierz plik \`.apk\` na telefon z Androidem i zezwól na instalację z tego źródła. Pliki są podpisane tym samym kluczem co poprzednie wydania, więc można je instalować jako aktualizacje.
+          NOTES
+          gh release create "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "Staging $VERSION (build ${{ github.run_number }})" --notes-file notes.md --prerelease

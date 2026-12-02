@@ -220,6 +220,25 @@ gh variable set AZURE_CONTAINER_REGISTRY_ENDPOINT --body "$(azd env get-value AZ
 
 Zmiany w `infra/azure` (Bicep) workflow nie wdraża — po merge uruchom lokalnie `azd provision` (albo `azd up`).
 
+### Pobranie APK (aplikacje na staging)
+
+Workflow [`release-apk.yml`](.github/workflows/release-apk.yml) po każdym udanym „Deploy staging” na `main` (albo ręcznie: Actions → Release APK (staging) → Run workflow) buduje podpisane APK aplikacji pasażera i kierowcy skierowane na staging i publikuje je jako **pre-release** w zakładce Releases (tag `staging-<data>-<nr uruchomienia>`, pliki `podwozka-pasazer-<wersja>.apk` i `podwozka-kierowca-<wersja>.apk`). Nazwa wersji pochodzi z `pubspec.yaml` aplikacji (obie muszą być równe), numer builda (`versionCode`) to `github.run_number`. Nic nie trafia do Google Play. Klucz publiczny Stripe aplikacja pobiera z `GET /config`, więc nie jest wkompilowany.
+
+Jednorazowa konfiguracja (bez niej workflow kończy się czytelnym błędem). Keystore generujesz raz i **przechowujesz kopię poza repo** (np. menedżer haseł) — utrata klucza uniemożliwia aktualizowanie zainstalowanych aplikacji; wszystkie wydania muszą być podpisane tym samym kluczem:
+
+```bash
+keytool -genkeypair -v -keystore podwozka-release.jks -alias podwozka -keyalg RSA -keysize 2048 -validity 10000
+# (keytool pyta o hasło i dane; hasło klucza = hasło keystore'a, jeśli zostawisz domyślne)
+gh secret set ANDROID_KEYSTORE_BASE64 --body "$(base64 -w0 podwozka-release.jks)"
+gh secret set ANDROID_KEYSTORE_PASSWORD --body '<hasło keystore>'
+gh secret set ANDROID_KEY_ALIAS --body podwozka
+gh secret set ANDROID_KEY_PASSWORD --body '<hasło klucza>'
+gh variable set STAGING_API_URL --body "$(azd env get-value API_URL)"
+gh variable set STAGING_OIDC_ISSUER --body "$(azd env get-value KEYCLOAK_URL)/realms/podwozka"
+```
+
+Lokalnie bez keystore'a `flutter build apk --release` działa jak dotąd (podpis kluczem debug). Własny podpis lokalnie: plik `mobile/apps/<app>/android/key.properties` (poza gitem; `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) albo te same dane w zmiennych `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Klienci `passenger-app` i `driver-app` w realmie stagingu mają już przekierowania `pl.podwozka.passenger:/oauthredirect` i `pl.podwozka.driver:/oauthredirect` (oraz `:/logout`), więc logowanie działa bez zmian w Keycloaku.
+
 ### Usuwanie i koszty
 
 `azd down --purge` usuwa grupę `rg-podwozka-staging` ze wszystkim w środku (łącznie z tożsamościami); `--purge` od razu czyści też miękko usunięte zasoby.
