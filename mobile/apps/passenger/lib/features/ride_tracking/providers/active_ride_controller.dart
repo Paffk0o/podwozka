@@ -214,7 +214,9 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
       ref.invalidate(reservationsProvider);
       return;
     }
-    if (next.stage.isFinished) {
+    // After the ride ends the payment may still change (card capture → `paid`, cancelled
+    // BLIK → `refunded`) — stay subscribed until it settles.
+    if (next.stage.isFinished && paymentSettled(next.ride)) {
       ref.read(podwozkaSocketProvider).unsubscribeRide(next.ride.id);
     }
     state = AsyncData(next);

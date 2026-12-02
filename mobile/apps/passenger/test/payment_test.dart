@@ -346,6 +346,37 @@ void main() {
       expect(paymentNotConfirmed(tracked()!.ride), isTrue);
     });
 
+    test('a finished card ride stays followed until the capture (`paid`) arrives', () async {
+      repo.active = [cardRide(status: RideStatus.inProgress, payment: PaymentStatus.authorized)];
+      await start();
+      repo.rides['r1'] = cardRide(status: RideStatus.completed, payment: PaymentStatus.authorized);
+      server().server({'type': 'ride.status', 'ride_id': 'r1', 'status': 'completed'});
+      await pumpEventQueue();
+      expect(tracked()!.stage, PassengerStage.completed);
+      expect(server().sent.where((m) => m['type'] == 'unsubscribe'), isEmpty);
+
+      repo.rides['r1'] = cardRide(status: RideStatus.completed, payment: PaymentStatus.paid);
+      serverPayment('paid');
+      await pumpEventQueue();
+
+      expect(tracked()!.ride.paymentStatus, PaymentStatus.paid);
+      expect(server().sent.last, {'type': 'unsubscribe', 'ride_id': 'r1'});
+    });
+
+    test('a cancelled BLIK ride waits for the refund', () {
+      bool settled(RideStatus s, PaymentStatus p) =>
+          paymentSettled(cardRide(method: PaymentMethod.blik, status: s, payment: p));
+      expect(settled(RideStatus.cancelledByDriver, PaymentStatus.paid), isFalse);
+      expect(settled(RideStatus.cancelledByDriver, PaymentStatus.refunded), isTrue);
+      expect(settled(RideStatus.completed, PaymentStatus.paid), isTrue);
+      expect(paymentSettled(aRide(status: RideStatus.completed)), isTrue); // cash
+      expect(
+        paymentSettled(cardRide(status: RideStatus.noDriver, payment: PaymentStatus.cancelled)),
+        isTrue,
+      );
+      expect(paymentSettled(cardRide(status: RideStatus.noDriver)), isFalse);
+    });
+
     test('a paid reservation goes back to the order screen', () async {
       final at = DateTime.now().add(const Duration(days: 2));
       await start();
@@ -544,6 +575,22 @@ void main() {
       await tester.pump(_tick);
 
       expect(find.textContaining('nie została potwierdzona w ciągu 15 minut'), findsOneWidget);
+    });
+
+    testWidgets('no driver after a BLIK payment: the refund status is shown', (tester) async {
+      final container = await pumpHome(tester, FakePassengerRepository());
+      container
+          .read(activeRideProvider.notifier)
+          .track(
+            cardRide(
+              method: PaymentMethod.blik,
+              status: RideStatus.noDriver,
+              payment: PaymentStatus.refunded,
+            ),
+          );
+      await tester.pump(_tick);
+
+      expect(find.text('Płatność: BLIK — zwrócono'), findsOneWidget);
     });
 
     testWidgets('summary of a paid card ride', (tester) async {

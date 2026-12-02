@@ -124,3 +124,14 @@ bool paymentNotConfirmed(Ride ride) =>
     ride.paymentMethod != PaymentMethod.cash &&
     ride.status == RideStatus.cancelledByPassenger &&
     ride.cancelReason == 'Płatność nie została potwierdzona';
+
+/// Whether the payment of a finished ride reached its final state (nothing more to wait for).
+bool paymentSettled(Ride ride) {
+  if (ride.paymentMethod == PaymentMethod.cash) return true;
+  return switch (ride.paymentStatus) {
+    PaymentStatus.pending || PaymentStatus.authorized => false,
+    // BLIK is paid up front: after a cancelled ride the refund is still to come.
+    PaymentStatus.paid => ride.status == RideStatus.completed,
+    _ => true,
+  };
+}

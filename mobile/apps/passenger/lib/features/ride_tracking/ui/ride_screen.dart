@@ -275,6 +275,11 @@ class _FinishedState extends ConsumerState<_Finished> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(message, style: theme.textTheme.bodyLarge),
+          if (ride.paymentMethod != PaymentMethod.cash)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Płatność: ${paymentSummary(ride)}', style: theme.textTheme.bodyMedium),
+            ),
           const SizedBox(height: 16),
           done,
         ],
