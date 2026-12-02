@@ -7,6 +7,7 @@ import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
 import '../../../routes.dart';
+import '../../payment/payment_sheet_service.dart';
 import '../../ride_tracking/providers/active_ride_controller.dart';
 import '../providers/order_controller.dart';
 import 'place_search_screen.dart';
@@ -71,11 +72,16 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   }
 
   Future<void> _order() async {
-    final ride = await ref.read(orderControllerProvider.notifier).submit();
-    if (ride == null || !mounted) return;
+    final created = await ref.read(orderControllerProvider.notifier).submit();
+    if (created == null || !mounted) return;
+    final ride = created.ride;
     // Ready for the next order: propose my position as the pickup again.
     unawaited(ref.read(orderControllerProvider.notifier).locateMe());
-    if (ride.scheduledAt != null) {
+    if (created.payment != null) {
+      // Card/BLIK: the ride waits for the payment — follow it (also a reservation) and
+      // open the PaymentSheet.
+      ref.read(activeRideProvider.notifier).track(ride, payment: created.payment);
+    } else if (ride.scheduledAt != null) {
       ref.invalidate(reservationsProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Zarezerwowano przejazd na ${formatDateTime(ride.scheduledAt!)}.')),
@@ -357,36 +363,34 @@ class _QuoteSummary extends StatelessWidget {
   }
 }
 
-class _PaymentMethods extends StatelessWidget {
+class _PaymentMethods extends ConsumerWidget {
   const _PaymentMethods();
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 4,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
-      ChoiceChip(
-        avatar: const Icon(Icons.payments_outlined),
-        label: const Text('Gotówka'),
-        selected: true,
-        onSelected: (_) {},
-      ),
-      // Online payments arrive in stage 3 (Stripe) — visible, but not selectable yet.
-      const ChoiceChip(
-        avatar: Icon(Icons.credit_card),
-        label: Text('Karta — wkrótce'),
-        selected: false,
-        onSelected: null,
-      ),
-      const ChoiceChip(
-        avatar: Icon(Icons.phone_iphone),
-        label: Text('BLIK — wkrótce'),
-        selected: false,
-        onSelected: null,
-      ),
-    ],
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final available =
+        ref.watch(availablePaymentMethodsProvider).value ?? const [PaymentMethod.cash];
+    final selected = ref.watch(orderControllerProvider.select((o) => o.paymentMethod));
+    final effective = available.contains(selected) ? selected : PaymentMethod.cash;
+    Widget chip(PaymentMethod method, IconData icon, String label) => ChoiceChip(
+      avatar: Icon(icon),
+      label: Text(label),
+      selected: effective == method,
+      onSelected: available.contains(method)
+          ? (_) => ref.read(orderControllerProvider.notifier).setPaymentMethod(method)
+          : null,
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        chip(PaymentMethod.cash, Icons.payments_outlined, 'Gotówka'),
+        chip(PaymentMethod.card, Icons.credit_card, 'Karta'),
+        chip(PaymentMethod.blik, Icons.phone_iphone, 'BLIK'),
+      ],
+    );
+  }
 }
 
 class _Reservations extends ConsumerWidget {

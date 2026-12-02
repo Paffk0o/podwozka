@@ -8,6 +8,7 @@ import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 import 'package:podwozka_passenger/data/passenger_repository.dart';
 import 'package:podwozka_passenger/features/ordering/providers/order_controller.dart';
+import 'package:podwozka_passenger/features/payment/payment_sheet_service.dart';
 import 'package:podwozka_passenger/home_screen.dart';
 
 import 'fakes.dart';
@@ -21,7 +22,11 @@ class _OfflineTiles extends TileProvider {
   ImageProvider getImage(TileCoordinates coordinates, TileLayer options) => MemoryImage(_png);
 }
 
-Future<ProviderContainer> pumpHome(WidgetTester tester, FakePassengerRepository repo) async {
+Future<ProviderContainer> pumpHome(
+  WidgetTester tester,
+  FakePassengerRepository repo, {
+  FakePaymentSheetService? sheet,
+}) async {
   // Phone-sized screen (like the emulator), so the whole bottom panel is laid out.
   tester.view
     ..physicalSize = const Size(1080, 2400)
@@ -39,6 +44,7 @@ Future<ProviderContainer> pumpHome(WidgetTester tester, FakePassengerRepository 
         passengerRepositoryProvider.overrideWithValue(repo),
         locationServiceProvider.overrideWithValue(FakeLocationService()),
         podwozkaSocketProvider.overrideWithValue(socket),
+        paymentSheetServiceProvider.overrideWithValue(sheet ?? FakePaymentSheetService()),
         mapTilesProvider.overrideWithValue(
           MapTilesConfig(
             urlTemplate: 'https://t/{z}/{x}/{y}.png',
@@ -64,7 +70,9 @@ Future<ProviderContainer> pumpHome(WidgetTester tester, FakePassengerRepository 
 void main() {
   setUpAll(initPodwozkaFormatting);
 
-  testWidgets('no ride: ordering with quote, cash selected, card/BLIK „wkrótce”', (tester) async {
+  testWidgets('no ride: ordering with quote, cash selected, card/BLIK off without /config', (
+    tester,
+  ) async {
     final repo = FakePassengerRepository();
     final container = await pumpHome(tester, repo);
 
@@ -79,8 +87,8 @@ void main() {
     expect(find.text('66,93 zł'), findsOneWidget);
     expect(find.textContaining('Gmina Wieliczka'), findsOneWidget);
     expect(find.text('Zamów przejazd'), findsOneWidget);
-    final card = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Karta — wkrótce'));
-    final blik = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'BLIK — wkrótce'));
+    final card = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Karta'));
+    final blik = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'BLIK'));
     final cash = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Gotówka'));
     expect(card.onSelected, isNull);
     expect(blik.onSelected, isNull);

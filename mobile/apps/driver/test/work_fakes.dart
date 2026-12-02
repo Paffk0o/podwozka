@@ -25,6 +25,7 @@ Ride aRide({
   String id = 'r1',
   RideStatus status = RideStatus.accepted,
   PaymentStatus payment = PaymentStatus.cashDue,
+  PaymentMethod method = PaymentMethod.cash,
 }) => Ride(
   id: id,
   status: status,
@@ -39,7 +40,7 @@ Ride aRide({
   cancelledAt: null,
   cancelReason: null,
   price: 8035,
-  paymentMethod: PaymentMethod.cash,
+  paymentMethod: method,
   paymentStatus: payment,
   distanceM: 15700,
   durationS: 1440,

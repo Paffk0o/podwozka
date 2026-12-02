@@ -3,6 +3,9 @@ import 'package:podwozka_api/podwozka_api.dart';
 /// What the passenger's ride screen shows — derived from the ride status only,
 /// so it is the same after a restart (REST) and after live updates (WebSocket).
 enum PassengerStage {
+  /// Card/BLIK ride waiting for the payment to be confirmed by the server (no dispatch yet).
+  awaitingPayment,
+
   /// Looking for a driver (requested / dispatching).
   searching,
 
@@ -40,6 +43,7 @@ PassengerStage stageOf(RideStatus status) => switch (status) {
 extension PassengerStageX on PassengerStage {
   /// Mirrors the backend state machine: everything before the ride starts.
   bool get canCancel => switch (this) {
+    PassengerStage.awaitingPayment ||
     PassengerStage.searching ||
     PassengerStage.scheduled ||
     PassengerStage.driverAssigned ||
@@ -66,6 +70,7 @@ extension PassengerStageX on PassengerStage {
   };
 
   String get title => switch (this) {
+    PassengerStage.awaitingPayment => 'Płatność',
     PassengerStage.searching => 'Szukamy kierowcy…',
     PassengerStage.scheduled => 'Rezerwacja przyjęta',
     PassengerStage.driverAssigned => 'Kierowca przyjął kurs',
@@ -79,11 +84,18 @@ extension PassengerStageX on PassengerStage {
   };
 }
 
+/// Card/BLIK ride the server has not yet seen paid: `requested` + `pending`/`failed`.
+bool isAwaitingPayment(Ride ride) =>
+    ride.paymentMethod != PaymentMethod.cash &&
+    ride.status == RideStatus.requested &&
+    (ride.paymentStatus == PaymentStatus.pending || ride.paymentStatus == PaymentStatus.failed);
+
 /// A claimed reservation is `accepted` long before the trip — until shortly before pickup
 /// it is still shown as a reservation, not as a ride in progress.
 const reservationLeadTime = Duration(minutes: 60);
 
 PassengerStage passengerStage(Ride ride, {DateTime? now}) {
+  if (isAwaitingPayment(ride)) return PassengerStage.awaitingPayment;
   final stage = stageOf(ride.status);
   final scheduledAt = ride.scheduledAt;
   if (stage == PassengerStage.driverAssigned &&
@@ -97,6 +109,7 @@ PassengerStage passengerStage(Ride ride, {DateTime? now}) {
 /// Rides "now" that take over the home screen. Reservations stay listed on the order screen
 /// until shortly before pickup.
 bool isOngoing(Ride ride, {DateTime? now}) => switch (passengerStage(ride, now: now)) {
+  PassengerStage.awaitingPayment ||
   PassengerStage.searching ||
   PassengerStage.driverAssigned ||
   PassengerStage.driverArriving ||

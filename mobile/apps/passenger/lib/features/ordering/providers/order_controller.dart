@@ -3,6 +3,7 @@ import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
 import '../../../data/passenger_repository.dart';
+import '../../payment/payment_sheet_service.dart';
 
 /// Same limits as the backend (`SCHEDULE_MIN_AHEAD`, `SCHEDULE_MAX_AHEAD`).
 const scheduleMinAhead = Duration(minutes: 30);
@@ -34,6 +35,7 @@ class OrderState {
     this.locating = false,
     this.submitting = false,
     this.error,
+    this.paymentMethod = PaymentMethod.cash,
   });
 
   final Place? pickup;
@@ -48,6 +50,7 @@ class OrderState {
   final bool locating;
   final bool submitting;
   final String? error;
+  final PaymentMethod paymentMethod;
 
   bool get isReservation => scheduledAt != null;
   bool get canOrder => quote != null && !quoting && !submitting;
@@ -63,6 +66,7 @@ class OrderState {
     bool? locating,
     bool? submitting,
     String? Function()? error,
+    PaymentMethod? paymentMethod,
   }) => OrderState(
     pickup: pickup ?? this.pickup,
     pickupSource: pickupSource ?? this.pickupSource,
@@ -74,10 +78,11 @@ class OrderState {
     locating: locating ?? this.locating,
     submitting: submitting ?? this.submitting,
     error: error != null ? error() : this.error,
+    paymentMethod: paymentMethod ?? this.paymentMethod,
   );
 }
 
-/// Ordering flow: from where → to where → when → quote → order (cash).
+/// Ordering flow: from where → to where → when → quote → payment method → order.
 class OrderController extends Notifier<OrderState> {
   int _quoteRequest = 0;
 
@@ -133,6 +138,9 @@ class OrderController extends Notifier<OrderState> {
     _requote();
   }
 
+  void setPaymentMethod(PaymentMethod method) =>
+      state = state.copyWith(paymentMethod: method, error: () => null);
+
   void setDestination(Place place) {
     state = state.copyWith(destination: place, error: () => null);
     _requote();
@@ -170,9 +178,9 @@ class OrderController extends Notifier<OrderState> {
         });
   }
 
-  /// Orders the quoted ride (cash). Returns the ride, or null when the user must look again
+  /// Orders the quoted ride with the chosen payment method (card/BLIK come with PaymentSheet data). Returns the ride, or null when the user must look again
   /// (expired quote → new price shown, or an error).
-  Future<Ride?> submit({String? note, DateTime? now}) async {
+  Future<RideCreated?> submit({String? note, DateTime? now}) async {
     final quote = state.quote;
     if (quote == null || state.submitting) return null;
     final current = now ?? DateTime.now();
@@ -183,13 +191,16 @@ class OrderController extends Notifier<OrderState> {
     }
     state = state.copyWith(submitting: true, error: () => null);
     try {
-      final ride = await _repo.orderRide(
+      // A method that is not (or no longer) switched on falls back to cash.
+      final available =
+          ref.read(availablePaymentMethodsProvider).value ?? const [PaymentMethod.cash];
+      final created = await _repo.orderRide(
         quoteId: quote.id,
-        method: PaymentMethod.cash,
+        method: available.contains(state.paymentMethod) ? state.paymentMethod : PaymentMethod.cash,
         note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
       );
-      state = OrderState(myLocation: state.myLocation);
-      return ride;
+      state = OrderState(myLocation: state.myLocation, paymentMethod: state.paymentMethod);
+      return created;
     } on Object catch (e) {
       state = state.copyWith(submitting: false, error: () => apiErrorMessage(e));
       return null;
