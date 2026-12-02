@@ -33,7 +33,7 @@ def _configure(connection: Connection | None = None, url: str | None = None) -> 
 
 
 def run_migrations_offline() -> None:
-    _configure(url=get_settings().database_url)
+    _configure(url=get_settings().database_dsn)
     with context.begin_transaction():
         context.run_migrations()
 
@@ -49,7 +49,7 @@ async def run_migrations_online() -> None:
     # database search_path, and SQLAlchemy would otherwise reflect the TIGER geocoder tables
     # as ours and `alembic check` / autogenerate would try to drop them.
     engine = create_async_engine(
-        get_settings().database_url,
+        get_settings().database_dsn,
         connect_args={"server_settings": {"search_path": "public"}},
     )
     async with engine.connect() as connection:
