@@ -63,6 +63,34 @@ PICKUP = {"location": {"lat": 49.9837, "lng": 20.0553}, "address": "Rynek Górny
 DESTINATION = {"location": {"lat": 50.0617, "lng": 19.9373}, "address": "Rynek Główny, Kraków"}
 DRIVER_START = {"lat": 49.9905, "lng": 20.0640}  # ~1 km from the pickup, inside Wieliczka
 DOCUMENTS = ("driving_license", "vehicle_registration", "insurance_oc", "driver_photo")
+# A real (tiny) JPEG, so the admin panel can preview demo documents.
+DEMO_DOCUMENT_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNy"
+    "wtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09P"
+    "T09PT09PT09PT09PT09PT09PT09PT0//wAARCAA8AGADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAw"
+    "QFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkK"
+    "FhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmq"
+    "KjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEB"
+    "AQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRob"
+    "HBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOE"
+    "hYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+P"
+    "n6/9oADAMBAAIRAxEAPwCjaWs97cpbWyb5XztXIGcDPU+wrT/4RbW/+fL/AMip/jR4S/5GW0/4H/6A1Y1fTSlNzcYt"
+    "KyXS+9/NdjykoqN2bP8Awi2t/wDPl/5FT/Gj/hFtb/58v/Iqf41jUU+Wr/Mvuf8AmF4dn9//AADZ/wCEW1v/AJ8v/I"
+    "qf40f8Itrf/Pl/5FT/ABrGoo5av8y+5/5heHZ/f/wDZ/4RbW/+fL/yKn+NH/CLa3/z5f8AkVP8axqKOWr/ADL7n/mF"
+    "4dn9/wDwDZ/4RbW/+fL/AMip/jR/wi2t/wDPl/5FT/Gsaijlq/zL7n/mF4dn9/8AwDZ/4RbW/wDny/8AIqf41mXdrP"
+    "ZXL21ymyVMblyDjIz1HsahrZ8W/wDIy3f/AAD/ANAWlGU1NRk07p9LbW833BqLjdB4S/5GW0/4H/6A1Y1bPhL/AJGW"
+    "0/4H/wCgNWNTj/Fl6L82D+Ber/QKKs6dEk+pWsMq7o5JkVhnGQSAavWEFveKZTbRoY942b2CP+7dhkk5GCvPPeqnUU"
+    "dxKNzIorWjtYZrO+ZoIknTZ5XlSFlHDs3c5yFqS9s7W0t0mEAdkjRHRmbBk3SBmODnHydBjqKn20b2HyPcxaKtXsca"
+    "eRJEuxZot+zOdpyR37cZ/Gqtap3VyWrBRRRTEFbPi3/kZbv/AIB/6AtY1bPi3/kZbv8A4B/6AtYy/ix9H+aLXwP1X6"
+    "h4S/5GW0/4H/6A1Y1bPhL/AJGW0/4H/wCgNWNRH+LL0X5sH8C9X+g+GV4JkmibbJGwZTjOCDkVONQuQ6srIu0MAoiU"
+    "L8wwflxg5HFVaK0cU90Sm0Wkv7mN90bIh3K+FjUDK5xwBj+I/nSLfXII/eBgFKYZQwILFuQRg8knmq1FHJHsHMySaa"
+    "SeQyStlsAdMAAdAAOgqOiimlYQUUUUwCtnxb/yMt3/AMA/9AWsatnxb/yMt3/wD/0Baxl/Fj6P80Wvgfqv1IfDt1BZ"
+    "a5b3Ny+yJN25sE4ypHQe5qb+ztE/6D//AJJv/jWNRTlSvLmUmvu/VPuClZWaNn+ztE/6D/8A5Jv/AI0f2don/Qf/AP"
+    "JN/wDGsail7OX87/D/ACDmX8q/H/M2f7O0T/oP/wDkm/8AjR/Z2if9B/8A8k3/AMaxqKPZy/nf4f5BzL+Vfj/mbP8A"
+    "Z2if9B//AMk3/wAaP7O0T/oP/wDkm/8AjWNRR7OX87/D/IOZfyr8f8zZ/s7RP+g//wCSb/40f2don/Qf/wDJN/8AGs"
+    "aij2cv53+H+Qcy/lX4/wCZs/2don/Qf/8AJN/8ah8RXUF7rlxc2z74n27WwRnCgdD7isyinGlaXM5N/d+iXYHK6skf"
+    "/9k="
+)
 FINAL = {"completed", "cancelled_by_passenger", "cancelled_by_driver", "no_driver"}
 
 
@@ -276,7 +304,7 @@ def driver_onboarding(driver: User, admin: User, wieliczka: str) -> None:
         )
         ok("wniosek: Gmina Wieliczka, Skoda Octavia KWI12345")
         for doc_type in DOCUMENTS:
-            content = f"demo {doc_type}".encode()
+            content = DEMO_DOCUMENT_JPEG
             slot = driver.call(
                 "POST",
                 "/drivers/me/documents",
