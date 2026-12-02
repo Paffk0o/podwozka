@@ -12,7 +12,9 @@ class Settings(BaseSettings):
 
     environment: Literal["local", "test", "staging", "production"] = "local"
 
-    database_url: str = "postgresql+asyncpg://podwozka:podwozka@localhost:5432/podwozka"
+    # No password in code: local credentials come from `.env` (copy `.env.example`) or the
+    # environment (docker compose, CI, Azure).
+    database_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"
 
     # OIDC (Keycloak)
@@ -60,6 +62,13 @@ class Settings(BaseSettings):
 
     # Stripe (test mode). Secret key and webhook secret are added by the payments module.
     stripe_publishable_key: str | None = None
+
+    @property
+    def database_dsn(self) -> str:
+        """DATABASE_URL, required only by code that talks to the database."""
+        if not self.database_url:
+            raise RuntimeError("DATABASE_URL is not set (locally: cp .env.example .env)")
+        return self.database_url
 
     @property
     def keycloak_realm(self) -> str:

@@ -51,7 +51,7 @@ def _current() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
     loop = asyncio.get_running_loop()
     pair = _engines.get(loop)
     if pair is None:
-        engine = create_async_engine(get_settings().database_url, pool_pre_ping=True)
+        engine = create_async_engine(get_settings().database_dsn, pool_pre_ping=True)
         pair = (engine, async_sessionmaker(engine, expire_on_commit=False))
         _engines[loop] = pair
     return pair
