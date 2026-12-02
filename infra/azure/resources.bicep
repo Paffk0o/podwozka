@@ -4,7 +4,7 @@
 
 param location string
 param tags object
-param githubRepository string
+param githubOidcSubjectPrefix string
 param adminPanelUrl string
 param apiMinReplicas int
 param apiExists bool
@@ -78,7 +78,7 @@ resource githubCredential 'Microsoft.ManagedIdentity/userAssignedIdentities/fede
   name: 'github-main'
   properties: {
     issuer: 'https://token.actions.githubusercontent.com'
-    subject: 'repo:${githubRepository}:ref:refs/heads/main'
+    subject: '${githubOidcSubjectPrefix}:ref:refs/heads/main'
     audiences: ['api://AzureADTokenExchange']
   }
 }

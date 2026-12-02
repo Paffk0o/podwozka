@@ -19,8 +19,8 @@ param postgresMode string = 'container'
 @allowed(['', 'swedencentral', 'germanywestcentral', 'francecentral', 'switzerlandnorth', 'denmarkeast'])
 param postgresLocation string = ''
 
-@description('GitHub repository (owner/name) allowed to deploy from main via OIDC')
-param githubRepository string = 'Paffk0o/podwozka'
+@description('Prefix of the GitHub OIDC `sub` claim. The repo uses immutable subjects (owner/repo with numeric ids): `gh api repos/OWNER/REPO/actions/oidc/customization/sub` (field sub_claim_prefix)')
+param githubOidcSubjectPrefix string = 'repo:Paffk0o@104166675/podwozka@1431542705'
 
 @description('Public address of the admin panel (redirect URI of the admin-panel client, CORS)')
 param adminPanelUrl string = 'http://localhost:5173'
@@ -79,7 +79,7 @@ module resources 'resources.bicep' = {
     location: location
     postgresLocation: empty(postgresLocation) ? location : postgresLocation
     tags: tags
-    githubRepository: githubRepository
+    githubOidcSubjectPrefix: githubOidcSubjectPrefix
     adminPanelUrl: adminPanelUrl
     apiMinReplicas: apiMinReplicas
     apiExists: apiExists
