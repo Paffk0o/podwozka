@@ -13,7 +13,14 @@ abstract interface class PassengerRepository {
   Future<Place> placeDetails(String placeId, {required String sessionToken});
   Future<Place> reverseGeocode(LatLng point);
   Future<Quote> quote({required Place pickup, required Place destination, DateTime? scheduledAt});
-  Future<Ride> orderRide({required String quoteId, required PaymentMethod method, String? note});
+  Future<RideCreated> orderRide({
+    required String quoteId,
+    required PaymentMethod method,
+    String? note,
+  });
+
+  /// Public config: payment methods that are switched on (`GET /config`).
+  Future<PublicConfig> config();
 
   /// Active rides (ongoing and reservations), newest first.
   Future<List<Ride>> activeRides();
@@ -69,7 +76,7 @@ class ApiPassengerRepository implements PassengerRepository {
   }
 
   @override
-  Future<Ride> orderRide({
+  Future<RideCreated> orderRide({
     required String quoteId,
     required PaymentMethod method,
     String? note,
@@ -77,8 +84,11 @@ class ApiPassengerRepository implements PassengerRepository {
     final response = await _api.getRidesApi().createRide(
       rideCreate: RideCreate(quoteId: quoteId, paymentMethod: method, passengerNote: note),
     );
-    return response.data!.ride;
+    return response.data!;
   }
+
+  @override
+  Future<PublicConfig> config() async => (await _api.getSystemApi().getPublicConfig()).data!;
 
   @override
   Future<List<Ride>> activeRides() async =>

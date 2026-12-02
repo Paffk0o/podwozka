@@ -33,6 +33,24 @@ void main() {
       expect(driverStage(aRide(status: RideStatus.cancelledByPassenger)), DriverStage.cancelled);
     });
 
+    test('card/BLIK: no cash step after completion, only the rating', () {
+      for (final method in [PaymentMethod.card, PaymentMethod.blik]) {
+        expect(
+          driverStage(
+            aRide(status: RideStatus.completed, method: method, payment: PaymentStatus.paid),
+          ),
+          DriverStage.ratePassenger,
+        );
+      }
+    });
+
+    test('card/BLIK rides say the fare is paid in the app; cash says nothing', () {
+      expect(paidInAppNote(aRide()), isNull);
+      expect(paidInAppNote(aRide(method: PaymentMethod.card)), contains('kartą'));
+      expect(paidInAppNote(aRide(method: PaymentMethod.blik)), contains('BLIK'));
+      expect(paidInAppNote(aRide(method: PaymentMethod.blik)), contains('opłacone w aplikacji'));
+    });
+
     test('the driver may cancel only before the passenger is on board', () {
       expect(driverCanCancel(aRide(status: RideStatus.arrived)), isTrue);
       expect(driverCanCancel(aRide(status: RideStatus.inProgress)), isFalse);
@@ -357,6 +375,33 @@ void main() {
       expect(find.text('Jadę po pasażera'), findsOneWidget);
       expect(find.text('Nawiguj'), findsOneWidget);
       expect(find.byTooltip('Zadzwoń do pasażera'), findsOneWidget);
+    });
+
+    testWidgets('active card ride: paid-in-app note, no cash step', (tester) async {
+      await pump(
+        tester,
+        FakeWorkRepository()
+          ..online = true
+          ..active = aRide(
+            status: RideStatus.inProgress,
+            method: PaymentMethod.card,
+            payment: PaymentStatus.authorized,
+          ),
+      );
+
+      expect(find.text('Płatność kartą — opłacone w aplikacji'), findsOneWidget);
+      expect(find.text('Zakończ kurs'), findsOneWidget);
+    });
+
+    testWidgets('cash ride: no paid-in-app note', (tester) async {
+      await pump(
+        tester,
+        FakeWorkRepository()
+          ..online = true
+          ..active = aRide(status: RideStatus.inProgress),
+      );
+
+      expect(find.textContaining('opłacone w aplikacji'), findsNothing);
     });
 
     testWidgets('offline driver sees the switch and an explanation before going online', (

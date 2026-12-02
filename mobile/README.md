@@ -59,6 +59,17 @@ Inny backend (np. staging):
 flutter run --dart-define=API_BASE_URL=https://... --dart-define=OIDC_ISSUER=https://.../realms/podwozka --dart-define=ALLOW_INSECURE_HTTP=false
 ```
 
+## Płatności kartą i BLIK (aplikacja pasażera)
+
+Zależność **`flutter_stripe`** (14.x) — tylko w `apps/passenger`: pokazuje Stripe PaymentSheet (karta, BLIK) z `client_secret` z `POST /rides`. Kierowca nie płaci, więc nie ma jej w `apps/driver`.
+
+- Dostępne metody czytamy z `GET /config` (`payment_methods`); bez nich (lub gdy `/config` nie odpowiada) zostaje gotówka. Klucz publiczny bierzemy z odpowiedzi `POST /rides` (`payment.publishable_key`, ten sam co w `/config`).
+- Przepływ: `POST /rides` → subskrypcja kursu na WebSocket → PaymentSheet → „Potwierdzamy płatność…” → `ride.payment` (`authorized` dla karty / `paid` dla BLIK) → zwykły ekran „Szukamy kierowcy…”. **Wynik PaymentSheet nie jest dowodem zapłaty** — aplikacja pokazuje tylko `payment_status` z API/WS (stan płatności ustala webhook Stripe).
+- Zamknięcie arkusza lub błąd Stripe → komunikat po polsku + „Spróbuj ponownie” (ten sam `client_secret`, kurs nadal `pending`) albo „Anuluj przejazd”. `failed` z serwera → to samo. Brak potwierdzenia w 15 min → serwer anuluje kurs (komunikat „nic nie pobraliśmy”). Po restarcie aplikacji `client_secret` nie jest znany (nie zapisujemy go) — ekran czeka na potwierdzenie z serwera i można tylko anulować.
+- PaymentSheet jest za interfejsem `PaymentSheetService` (`lib/features/payment/`), w testach fake.
+- Android wymaga dla `flutter_stripe`: `MainActivity` jako `FlutterFragmentActivity`, motywu `Theme.AppCompat.*` (także nocnego) i reguł ProGuard (`android/app/proguard-rules.pro`). Po zmianie zrób pełną przebudowę (nie hot reload). Język arkusza wybiera Stripe wg języka telefonu. Bez Apple Pay/Google Pay w MVP.
+- Aplikacja kierowcy: dla kursów kartą/BLIK pokazuje „opłacone w aplikacji” i nie ma kroku „Pobierz gotówkę”.
+
 ## Testy i analiza
 
 ```bash
@@ -77,5 +88,5 @@ Bez prawdziwych pluginów i sieci — mapy, lokalizacja, WebSocket, Keycloak i A
 | Pakiet | Logika (jednostkowe) | Ekrany (widgetowe) |
 |---|---|---|
 | `packages/core` | klient WebSocket (auth, ping/pong, backoff 1–30 s, resubskrypcje, `token_expired`, wygasła sesja), parser zdarzeń, `driver.location`, formatowanie zł/czasu/odległości/dat, błędy API po polsku, telefon E.164, dekoder polyline, sesja OIDC | `ProfileGate` + formularz profilu, mapa (znaczniki, atrybucja, tap) |
-| `apps/passenger` | zamawianie (pozycja/pinezka/wyszukiwarka, wycena, nieaktualne odpowiedzi, rezerwacje 30 min–14 dni, wygasła wycena), wyszukiwarka (debounce, token sesji), etapy kursu, kontroler kursu (restart, WS → REST, reconnect, rezerwacja przejmuje ekran, anulowanie, ocena), historia z paginacją | zamawianie z wyceną i „wkrótce” dla karty/BLIK, kurs po restarcie, anulowanie z powodem, szczegóły rezerwacji |
+| `apps/passenger` | zamawianie (pozycja/pinezka/wyszukiwarka, wycena, nieaktualne odpowiedzi, rezerwacje 30 min–14 dni, wygasła wycena), wyszukiwarka (debounce, token sesji), etapy kursu, kontroler kursu (restart, WS → REST, reconnect, rezerwacja przejmuje ekran, anulowanie, ocena, płatność PaymentSheet), historia z paginacją | zamawianie z wyceną i wyborem metody wg `/config`, płatność kartą/BLIK (arkusz → oczekiwanie → `ride.payment`, ponowienie, `failed`, timeout), kurs po restarcie, anulowanie z powodem, szczegóły rezerwacji |
 | `apps/driver` | reguły wniosku, wysyłka dokumentu przez SAS bez tokenu API, etapy kursu i nawigacja, odliczanie oferty, `LocationPublisher` (throttling, heartbeat), kontroler pracy (online, oferta → kurs → gotówka → ocena, anulowanie przez pasażera, reconnect), giełda, okresy zarobków | wniosek, oferta i panel kursu, przełącznik online z wyjaśnieniem, giełda, zarobki, wybór ekranu (wniosek / praca / zawieszony) |

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
+import '../../payment/payment_sheet_service.dart';
 import '../providers/active_ride_controller.dart';
 import '../providers/ride_stage.dart';
 import 'ride_widgets.dart';
@@ -120,11 +121,12 @@ class _InProgressState extends ConsumerState<_InProgress> {
           const LinearProgressIndicator(),
           const SizedBox(height: 12),
         ],
+        if (stage == PassengerStage.awaitingPayment) _PaymentPanel(tracked: tracked),
         if (etaText != null) Text(etaText, style: theme.textTheme.titleMedium),
         if (driver != null) DriverCard(driver: driver),
         const SizedBox(height: 4),
         RideRouteSummary(ride: ride),
-        if (ride.paymentMethod == PaymentMethod.cash)
+        if (ride.paymentMethod == PaymentMethod.cash && !stage.isFinished)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
@@ -141,6 +143,70 @@ class _InProgressState extends ConsumerState<_InProgress> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Card/BLIK ride before the server confirms the payment. Shows only what the server knows
+/// (`payment_status`) plus where the user is in the PaymentSheet.
+class _PaymentPanel extends ConsumerWidget {
+  const _PaymentPanel({required this.tracked});
+
+  final TrackedRide tracked;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final failed = tracked.ride.paymentStatus == PaymentStatus.failed;
+    final presenting = tracked.paymentPhase == PaymentPhase.presenting;
+    final interrupted = tracked.paymentPhase == PaymentPhase.interrupted;
+    final message = tracked.paymentMessage ?? 'Płatność nie powiodła się.';
+    if (!presenting && (failed || interrupted)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            failed && !interrupted ? 'Płatność nie powiodła się.' : message,
+            style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.error),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            tracked.canRetryPayment ? 'Możesz spróbować ponownie albo anulować przejazd.' : 'Jeśli płatność nie zostanie potwierdzona w ciągu 15 minut, przejazd zostanie anulowany.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (tracked.canRetryPayment) ...[
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: () => ref
+                  .read(activeRideProvider.notifier)
+                  .payNow(brightness: Theme.of(context).brightness),
+              icon: const Icon(Icons.credit_card),
+              label: const Text('Spróbuj ponownie'),
+            ),
+          ],
+          const SizedBox(height: 8),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LinearProgressIndicator(),
+          const SizedBox(height: 12),
+          Text(
+            presenting ? 'Otwieramy płatność…' : 'Potwierdzamy płatność…',
+            style: theme.textTheme.titleMedium,
+          ),
+          Text(
+            presenting
+                ? 'Dokończ płatność w oknie Stripe.'
+                : 'Czekamy na potwierdzenie z banku. To zajmie chwilę.',
+            style: theme.textTheme.bodyMedium,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -199,6 +265,9 @@ class _FinishedState extends ConsumerState<_Finished> {
         PassengerStage.noDriver => 'Nikt z kierowców nie mógł teraz przyjąć kursu. Spróbuj za chwilę albo zarezerwuj przejazd na później.',
         PassengerStage.cancelledByDriver =>
           'Przepraszamy — kierowca musiał anulować przejazd. Zamów ponownie, znajdziemy innego.',
+        _ when paymentNotConfirmed(ride) =>
+          'Płatność nie została potwierdzona w ciągu 15 minut, więc przejazd został anulowany. '
+              'Nic nie pobraliśmy. Zamów ponownie.',
         _ => 'Przejazd został anulowany.',
       };
       return Column(
@@ -206,6 +275,11 @@ class _FinishedState extends ConsumerState<_Finished> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(message, style: theme.textTheme.bodyLarge),
+          if (ride.paymentMethod != PaymentMethod.cash)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Płatność: ${paymentSummary(ride)}', style: theme.textTheme.bodyMedium),
+            ),
           const SizedBox(height: 16),
           done,
         ],
@@ -216,10 +290,14 @@ class _FinishedState extends ConsumerState<_Finished> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Do zapłaty: ${formatMoney(ride.price)}', style: theme.textTheme.headlineSmall),
+        Text(
+          '${ride.paymentMethod == PaymentMethod.cash ? 'Do zapłaty' : 'Cena'}: '
+          '${formatMoney(ride.price)}',
+          style: theme.textTheme.headlineSmall,
+        ),
         Text(
           '${formatDistance(ride.distanceM)} · ${formatDuration(ride.durationS)} · '
-          '${paymentLabel(ride.paymentMethod)}',
+          '${paymentSummary(ride)}',
         ),
         const SizedBox(height: 12),
         if (tracked.rated)

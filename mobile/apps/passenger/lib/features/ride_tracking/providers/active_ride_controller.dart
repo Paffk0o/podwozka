@@ -1,17 +1,49 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
 import '../../../data/passenger_repository.dart';
+import '../../payment/payment_sheet_service.dart';
 import 'ride_stage.dart';
+
+/// Where the passenger is in the PaymentSheet while the ride waits for payment.
+enum PaymentPhase {
+  /// Sheet not shown (yet) — or the secret is unknown after an app restart.
+  idle,
+  presenting,
+
+  /// The sheet was completed; waiting for the server (`ride.payment`).
+  confirming,
+
+  /// The user closed the sheet or Stripe reported an error ([TrackedRide.paymentMessage]).
+  interrupted,
+}
 
 /// The ride shown on the home screen plus live data from the WebSocket.
 class TrackedRide {
-  const TrackedRide({required this.ride, this.driverLocation, this.etaSeconds, this.rated = false});
+  const TrackedRide({
+    required this.ride,
+    this.driverLocation,
+    this.etaSeconds,
+    this.rated = false,
+    this.clientSecret,
+    this.publishableKey,
+    this.paymentPhase = PaymentPhase.idle,
+    this.paymentMessage,
+  });
 
   final Ride ride;
+
+  /// PaymentSheet data from `POST /rides` — kept only in memory (a retry reuses it).
+  final String? clientSecret;
+  final String? publishableKey;
+  final PaymentPhase paymentPhase;
+  final String? paymentMessage;
+
+  bool get canRetryPayment => clientSecret != null && publishableKey != null;
   final LatLng? driverLocation;
 
   /// Driver's ETA to the pickup (before pickup) — from `ride.driver_location`.
@@ -20,13 +52,23 @@ class TrackedRide {
 
   PassengerStage get stage => passengerStage(ride);
 
-  TrackedRide copyWith({Ride? ride, LatLng? driverLocation, int? etaSeconds, bool? rated}) =>
-      TrackedRide(
-        ride: ride ?? this.ride,
-        driverLocation: driverLocation ?? this.driverLocation,
-        etaSeconds: etaSeconds ?? this.etaSeconds,
-        rated: rated ?? this.rated,
-      );
+  TrackedRide copyWith({
+    Ride? ride,
+    LatLng? driverLocation,
+    int? etaSeconds,
+    bool? rated,
+    PaymentPhase? paymentPhase,
+    String? Function()? paymentMessage,
+  }) => TrackedRide(
+    ride: ride ?? this.ride,
+    driverLocation: driverLocation ?? this.driverLocation,
+    etaSeconds: etaSeconds ?? this.etaSeconds,
+    rated: rated ?? this.rated,
+    clientSecret: clientSecret,
+    publishableKey: publishableKey,
+    paymentPhase: paymentPhase ?? this.paymentPhase,
+    paymentMessage: paymentMessage != null ? paymentMessage() : this.paymentMessage,
+  );
 }
 
 /// Ride "now" in progress, or null (→ order screen).
@@ -63,13 +105,74 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
       // A finished ride waiting for the summary/rating survives reloads.
       return keepFinished != null && keepFinished.stage.isFinished ? keepFinished : null;
     }
-    return TrackedRide(ride: ongoing, driverLocation: ongoing.driver?.location?.toLatLng());
+    final fresh = TrackedRide(ride: ongoing, driverLocation: ongoing.driver?.location?.toLatLng());
+    // A reload (e.g. after a reconnect) must not lose the PaymentSheet data of this ride.
+    if (keepFinished != null && keepFinished.ride.id == ongoing.id) {
+      return TrackedRide(
+        ride: ongoing,
+        driverLocation: fresh.driverLocation,
+        clientSecret: keepFinished.clientSecret,
+        publishableKey: keepFinished.publishableKey,
+        paymentPhase: keepFinished.paymentPhase,
+        paymentMessage: keepFinished.paymentMessage,
+      );
+    }
+    return fresh;
   }
 
-  /// After ordering: show the ride immediately and follow it.
-  void track(Ride ride) {
+  /// After ordering: show the ride immediately and follow it. With [payment] (card/BLIK)
+  /// the PaymentSheet opens right away.
+  void track(Ride ride, {StripePaymentInit? payment}) {
     ref.read(podwozkaSocketProvider).subscribeRide(ride.id);
-    state = AsyncData(TrackedRide(ride: ride));
+    state = AsyncData(
+      TrackedRide(
+        ride: ride,
+        clientSecret: payment?.clientSecret,
+        publishableKey: payment?.publishableKey,
+      ),
+    );
+    if (payment != null) unawaited(payNow());
+  }
+
+  /// Opens the PaymentSheet for the tracked ride (also a retry with the same `client_secret`).
+  /// The outcome only moves the UI; the payment itself is confirmed by `ride.payment`.
+  Future<void> payNow({Brightness? brightness}) async {
+    final current = state.value;
+    final secret = current?.clientSecret;
+    final key = current?.publishableKey;
+    if (current == null || secret == null || key == null) return;
+    if (current.paymentPhase == PaymentPhase.presenting) return;
+    final rideId = current.ride.id;
+    state = AsyncData(
+      current.copyWith(paymentPhase: PaymentPhase.presenting, paymentMessage: () => null),
+    );
+    final result = await ref
+        .read(paymentSheetServiceProvider)
+        .pay(
+          clientSecret: secret,
+          publishableKey: key,
+          brightness: brightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness,
+        );
+    final latest = state.value;
+    if (latest == null || latest.ride.id != rideId) return;
+    state = AsyncData(switch (result) {
+      PaymentSheetSubmitted() => latest.copyWith(
+        paymentPhase: PaymentPhase.confirming,
+        paymentMessage: () => null,
+      ),
+      PaymentSheetDismissed() => latest.copyWith(
+        paymentPhase: PaymentPhase.interrupted,
+        paymentMessage: () => 'Płatność nie została dokończona.',
+      ),
+      PaymentSheetFailed(:final message) => latest.copyWith(
+        paymentPhase: PaymentPhase.interrupted,
+        paymentMessage: () => message,
+      ),
+    });
+    // The webhook may have been faster than the sheet closing.
+    if (result is PaymentSheetSubmitted) {
+      await refresh().then((_) {}, onError: (Object _) {});
+    }
   }
 
   Future<void> refresh() async {
@@ -105,7 +208,15 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
   }
 
   void _apply(TrackedRide next) {
-    if (next.stage.isFinished) {
+    if (next.stage == PassengerStage.scheduled) {
+      // A paid reservation waits for its time — back to the order screen (it lists it).
+      state = const AsyncData(null);
+      ref.invalidate(reservationsProvider);
+      return;
+    }
+    // After the ride ends the payment may still change (card capture → `paid`, cancelled
+    // BLIK → `refunded`) — stay subscribed until it settles.
+    if (next.stage.isFinished && paymentSettled(next.ride)) {
       ref.read(podwozkaSocketProvider).unsubscribeRide(next.ride.id);
     }
     state = AsyncData(next);
@@ -126,6 +237,8 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
         );
       case RideStatusChanged(:final rideId) || DriverAssigned(:final rideId)
           when current != null && current.ride.id == rideId:
+        unawaited(refresh().catchError((Object _) {}));
+      case RidePaymentChanged(:final rideId) when current != null && current.ride.id == rideId:
         unawaited(refresh().catchError((Object _) {}));
       case RideStatusChanged() || DriverAssigned():
         // Another active ride (e.g. a reservation that is now being served).

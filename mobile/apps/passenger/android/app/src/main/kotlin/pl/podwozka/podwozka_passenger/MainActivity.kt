@@ -1,5 +1,6 @@
 package pl.podwozka.podwozka_passenger
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// flutter_stripe (PaymentSheet) requires FlutterFragmentActivity and an AppCompat theme.
+class MainActivity : FlutterFragmentActivity()

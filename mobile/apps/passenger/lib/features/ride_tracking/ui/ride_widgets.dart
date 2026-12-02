@@ -3,6 +3,8 @@ import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../payment/payment_sheet_service.dart';
+
 /// Driver, car and a call button.
 class DriverCard extends StatelessWidget {
   const DriverCard({required this.driver, super.key});
@@ -63,7 +65,7 @@ class RideRouteSummary extends StatelessWidget {
         _Line(icon: Icons.place, color: theme.colorScheme.error, text: ride.destination.address),
         const SizedBox(height: 8),
         Text(
-          '${formatMoney(ride.price)} · ${paymentLabel(ride.paymentMethod)} · '
+          '${formatMoney(ride.price)} · ${paymentSummary(ride)} · '
           '${formatDistance(ride.distanceM)}',
           style: theme.textTheme.bodyMedium,
         ),

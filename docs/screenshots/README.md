@@ -42,3 +42,37 @@ Ruch kierowcy symulowany poleceniami `adb -s emulator-5556 emu geo fix <lng> <la
   była „przyjęta” i aplikacja pasażera pokazała ją jako aktywny kurs. Anulowana ręcznie przed testem. Do etapu 3:
   backend powinien sam zamykać rezerwacje po czasie (np. `no_show` / anulowanie przez system).
 - Kafelki OSM czasem doładowują się z opóźnieniem (szare pola na zrzucie 04). Produkcja potrzebuje własnego dostawcy kafelków.
+
+# Etap 3 — płatności
+
+**Data:** 02.12.2026 · **Urządzenie:** emulator Android 16 (API 36, `Pixel_API_36`) z aplikacją **Pasażer**
+(`pasazer@podwozka.test`); kierowca jako skrypt przez API (`kierowca@podwozka.test`, online, przyjmuje ofertę i
+prowadzi kurs). Backend lokalnie z profilem `stripe` (klucze testowe Stripe, `stripe-cli` przekazuje webhooki).
+Karta testowa `4242 4242 4242 4242`, BLIK `123456`. Arkusz płatności jest po angielsku — Stripe wybiera język wg
+języka emulatora.
+
+**Wynik: zaliczony.** Karta: `pending` → arkusz → `authorized` (kurs rusza do dyspozycji, kierowca przyjmuje) →
+po zakończeniu `paid` (aplikacja pokazuje „pobrano” na żywo z WebSocket). BLIK: kod → `paid` → brak kierowców →
+`refunded` w bazie. Przy wstrzymanym `stripe-cli` (webhooki wstrzymane) aplikacja po zamknięciu arkusza pokazuje
+„Potwierdzamy płatność…” i dopiero webhook przesuwa kurs dalej.
+
+| # | Ekran | Opis |
+|---|---|---|
+| 19 | Pasażer | Wycena i wybór metody: Gotówka / Karta / BLIK aktywne (wg `GET /config`) — [19](19-pasazer-wybor-metody.jpg) |
+| 20 | Pasażer | PaymentSheet Stripe (karta), przycisk „Pay PLN66.93” — [20](20-pasazer-paymentsheet-karta.jpg) |
+| 21 | Pasażer | Dane karty testowej wypełnione — [21](21-pasazer-karta-wypelniona.jpg) |
+| 22 | Pasażer | „Potwierdzamy płatność…” po zamknięciu arkusza (webhook wstrzymany) — [22](22-pasazer-potwierdzamy-platnosc.jpg) |
+| 23 | Pasażer | Kierowca przyjął kurs, „karta — zablokowano” — [23](23-pasazer-karta-zablokowano.jpg) |
+| 24 | Pasażer | Podsumowanie: „Cena: 66,93 zł”, „karta — pobrano” — [24](24-pasazer-podsumowanie-pobrano.jpg) |
+| 25 | Pasażer | PaymentSheet z BLIK: pole na kod — [25](25-pasazer-paymentsheet-blik.jpg) |
+| 26 | Pasażer | BLIK: „Approve payment” (zatwierdzenie w aplikacji banku) — [26](26-pasazer-blik-zatwierdz.jpg) |
+
+## Uwagi z testu
+
+- **Błąd znaleziony na emulatorze i poprawiony:** po zakończeniu kursu aplikacja przestawała śledzić kurs na
+  WebSocket, więc późniejsze `ride.payment` `paid` (capture karty) nie docierało — podsumowanie zostawało przy
+  „zablokowano”. Teraz subskrypcja trwa do ustalenia się płatności (karta: `paid`/`cancelled`, BLIK po
+  anulowaniu: `refunded`).
+- Aplikacji kierowcy nie sprawdzano na emulatorze w tym teście (kierowca = skrypt); jej zmianę (notka „opłacone w
+  aplikacji”, brak kroku gotówki) pokrywają testy widgetowe.
+

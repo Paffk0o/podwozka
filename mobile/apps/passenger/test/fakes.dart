@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart' show Brightness;
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 import 'package:podwozka_passenger/data/passenger_repository.dart';
+import 'package:podwozka_passenger/features/payment/payment_sheet_service.dart';
 
 final wieliczka = Place(
   location: GeoPoint(lat: 49.9837, lng: 20.0553),
@@ -29,6 +31,9 @@ Ride aRide({
   RideStatus status = RideStatus.requested,
   DateTime? scheduledAt,
   RideDriverInfo? driver,
+  PaymentMethod method = PaymentMethod.cash,
+  PaymentStatus? payment,
+  String? cancelReason,
 }) => Ride(
   id: id,
   status: status,
@@ -41,10 +46,11 @@ Ride aRide({
   startedAt: null,
   completedAt: null,
   cancelledAt: null,
-  cancelReason: null,
+  cancelReason: cancelReason,
   price: 6693,
-  paymentMethod: PaymentMethod.cash,
-  paymentStatus: PaymentStatus.cashDue,
+  paymentMethod: method,
+  paymentStatus:
+      payment ?? (method == PaymentMethod.cash ? PaymentStatus.cashDue : PaymentStatus.pending),
   distanceM: 15700,
   durationS: 1440,
   routePolyline: null,
@@ -89,6 +95,10 @@ class FakePassengerRepository implements PassengerRepository {
   /// Next results; a function lets a test hold a response (Completer) or throw.
   Future<Quote> Function()? onQuote;
   Future<Ride> Function()? onOrder;
+
+  /// Returned with the ride for card/BLIK orders.
+  StripePaymentInit? orderPayment;
+  List<PaymentMethod> methods = const [PaymentMethod.cash];
   List<Ride> active = [];
   Map<String, Ride> rides = {};
   Object? reverseError;
@@ -124,10 +134,22 @@ class FakePassengerRepository implements PassengerRepository {
   }
 
   @override
-  Future<Ride> orderRide({required String quoteId, required PaymentMethod method, String? note}) {
+  Future<RideCreated> orderRide({
+    required String quoteId,
+    required PaymentMethod method,
+    String? note,
+  }) async {
     orders.add('$quoteId/${method.value}');
-    return onOrder?.call() ?? Future.value(aRide());
+    final ride = await (onOrder?.call() ?? Future.value(aRide()));
+    return RideCreated(ride: ride, payment: orderPayment);
   }
+
+  @override
+  Future<PublicConfig> config() async => PublicConfig(
+    oidcIssuer: 'http://issuer',
+    stripePublishableKey: 'pk_test_x',
+    paymentMethods: methods,
+  );
 
   @override
   Future<List<Ride>> activeRides() async => active;
@@ -194,4 +216,30 @@ class FakeTransport implements WsTransport {
 
   Iterable<String?> subscribedRides() =>
       sent.where((m) => m['type'] == 'subscribe').map((m) => m['ride_id'] as String?);
+}
+
+StripePaymentInit aPaymentInit() => StripePaymentInit(
+  paymentIntentId: 'pi_1',
+  clientSecret: 'pi_1_secret_x',
+  customerId: null,
+  ephemeralKeySecret: null,
+  publishableKey: 'pk_test_x',
+);
+
+/// PaymentSheet the test controls: [results] are returned one per call.
+class FakePaymentSheetService implements PaymentSheetService {
+  final calls = <String>[];
+  final results = <PaymentSheetResult>[];
+  Completer<PaymentSheetResult>? hold;
+
+  @override
+  Future<PaymentSheetResult> pay({
+    required String clientSecret,
+    required String publishableKey,
+    required Brightness brightness,
+  }) {
+    calls.add('$clientSecret/$publishableKey');
+    if (hold != null) return hold!.future;
+    return Future.value(results.isEmpty ? const PaymentSheetSubmitted() : results.removeAt(0));
+  }
 }

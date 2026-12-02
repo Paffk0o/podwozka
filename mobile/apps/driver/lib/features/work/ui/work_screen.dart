@@ -259,6 +259,7 @@ class _OfferCardState extends ConsumerState<OfferCard> {
           '${formatDistance(ride.distanceM)} · ${formatDuration(ride.durationS)} · ${paymentLabel(ride.paymentMethod)}',
           style: theme.textTheme.bodySmall,
         ),
+        if (paidInAppNote(ride) case final note?) Text(note, style: theme.textTheme.bodySmall),
         if (ride.passengerNote != null) Text('Uwagi: ${ride.passengerNote}'),
         const SizedBox(height: 12),
         Row(
@@ -364,6 +365,11 @@ class RidePanel extends ConsumerWidget {
                   ),
           ),
         _Addresses(ride: ride, highlightDestination: stage == DriverStage.inProgress),
+        if (paidInAppNote(ride) case final note?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(note, style: theme.textTheme.bodyMedium),
+          ),
         if (ride.passengerNote != null) Text('Uwagi: ${ride.passengerNote}'),
         const SizedBox(height: 12),
         Row(
@@ -558,6 +564,14 @@ class _Addresses extends StatelessWidget {
     );
   }
 }
+
+/// Card/BLIK rides are paid in the passenger's app — the driver never takes money.
+/// null for cash (the driver collects it after the ride).
+String? paidInAppNote(Ride ride) => switch (ride.paymentMethod) {
+  PaymentMethod.cash => null,
+  PaymentMethod.card => 'Płatność kartą — opłacone w aplikacji',
+  PaymentMethod.blik => 'Płatność BLIK — opłacone w aplikacji',
+};
 
 String paymentLabel(PaymentMethod method) => switch (method) {
   PaymentMethod.cash => 'gotówka',
