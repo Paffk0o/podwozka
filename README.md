@@ -105,6 +105,17 @@ uv run pytest                 # baza podwozka_test istnieje od pierwszego startu
 
 Patrz [`mobile/README.md`](mobile/README.md) — przy pierwszym uruchomieniu trzeba jednorazowo wygenerować katalogi platform (`flutter create`).
 
+### Panel admina lokalnie
+
+Panel (Flutter Web, `mobile/apps/admin_web`) musi działać pod `http://localhost:5173` — taki adres ma klient Keycloaka `admin-panel` (redirect, web origin, wylogowanie) i lista CORS API.
+
+```bash
+docker compose --profile admin up -d --build admin   # ten sam obraz co na Azure (nginx), pierwszy build ~5 min
+# albo z hot reload: cd mobile/apps/admin_web && flutter run -d chrome --web-port 5173
+```
+
+Logowanie: `admin@podwozka.test` / `Test1234!`. Konto bez roli `admin` (np. `pasazer@`) zobaczy „Brak uprawnień”. Adresy API i Keycloaka obraz bierze ze zmiennych `API_BASE_URL` i `OIDC_ISSUER` (plik `/config.json` generowany przy starcie kontenera), więc jeden obraz działa lokalnie i na stagingu. Szczegóły i wybór pakietu OIDC: [`mobile/README.md`](mobile/README.md#panel-admina-appsadmin_web-flutter-web).
+
 ## Staging na Azure
 
 Infrastruktura jako kod: [`azure.yaml`](azure.yaml) + [`infra/azure/`](infra/azure) (Bicep). Wszystko trafia do **jednej** grupy zasobów `rg-podwozka-<env>` (np. `rg-podwozka-staging`); nic poza nią nie jest tworzone ani usuwane.
@@ -115,6 +126,7 @@ Infrastruktura jako kod: [`azure.yaml`](azure.yaml) + [`infra/azure/`](infra/azu
 | Worker + beat (`ca-worker`) | Container App, ten sam obraz | `celery … worker -B`, dokładnie 1 replika (beat nie może się dublować), bez ingressu |
 | Keycloak (`ca-keycloak`) | Container App, obraz z `infra/keycloak/Dockerfile` | `kc.sh build` (postgres, health) + `start --optimized --import-realm`, 1 replika, 0,5 vCPU / 1 GiB |
 | Redis (`ca-redis`) | Container App `redis:8.10.3-alpine` | wewnętrzny ingress TCP 6379 (tylko w środowisku), hasło, bez persystencji |
+| Panel admina (`ca-admin`) | Container App, obraz z `mobile/apps/admin_web/Dockerfile` (nginx bez roota, port 8080) | ingress HTTPS, 0–1 replik (skaluje do zera), 0,25 vCPU / 0,5 GiB; adres `https://ca-admin.<domena środowiska>` wyliczany w Bicepie (`ADMIN_PANEL_URL`) i podawany do Keycloaka, CORS API i CORS Blob Storage (GET dokumentów) |
 | Migracje + seed (`job-migrate`) | Container Apps Job (manual) | uruchamiany przez hook `postdeploy` usługi `worker` (wdrażanej jako ostatnia); błąd joba = błąd deployu |
 | Baza (`ca-postgres`) | Container App, obraz z `infra/postgres/Dockerfile` (`postgis/postgis:18-3.6`) | wewnętrzny ingress TCP 5432, 1 replika, 0,5 vCPU / 1 GiB, bazy `podwozka` i `keycloak`, dane na udziale Azure Files `pgdata` (16 GiB), bez TLS (ruch tylko wewnątrz środowiska). Szczegóły i plan przejścia na Flexible Server: sekcja „Baza danych na stagingu” poniżej |
 | Dokumenty kierowców | Storage Account Standard_LRS, kontener `driver-documents` | prywatny, linki SAS z backendu |
@@ -179,9 +191,23 @@ export STRIPE_SECRET_KEY=sk_test_… DEMO_PASSENGER_PASSWORD=… DEMO_DRIVER_PAS
 uv run --project backend python scripts/demo_payments.py --api "$(azd env get-value API_URL)" --keycloak "$(azd env get-value KEYCLOAK_URL)"
 ```
 
+### Panel admina na stagingu
+
+Adres: `azd env get-value ADMIN_PANEL_URL` (`https://ca-admin.<domena>`), logowanie kontem `admin@podwozka.test` z hasłem `demoAdminPassword` (wyżej). Pierwsze wdrożenie (jednorazowo, po merge zmian Bicepa):
+
+```bash
+azd provision              # tworzy ca-admin, ustawia CORS API/Blob i ADMIN_PANEL_URL w Keycloaku
+azd deploy admin           # buduje obraz (kontekst mobile/) i wdraża go
+# Realm stagingu był zaimportowany wcześniej (IGNORE_EXISTING), więc klient admin-panel ma jeszcze
+# stary adres — jednorazowo ustaw redirect/web origin/wylogowanie przez Admin API (skrypt idempotentny):
+KEYCLOAK_URL="$(azd env get-value KEYCLOAK_URL)" ADMIN_PANEL_URL="$(azd env get-value ADMIN_PANEL_URL)" KEYCLOAK_ADMIN_PASSWORD="$(azd env config get infra.parameters.keycloakAdminPassword)" python infra/keycloak/sync_admin_panel_client.py
+```
+
+Skrypt trzeba uruchomić ponownie tylko wtedy, gdy zmieni się adres panelu (nowe środowisko ACA) albo realm zostanie zaimportowany od nowa z innym `ADMIN_PANEL_URL`. Nie jest hookiem `postdeploy`, bo wymagałby hasła admina realmu `master` w GitHub Actions — adres panelu jest stały, więc wystarcza jedno uruchomienie z laptopa. Na nowym środowisku (`azd up` od zera) nie jest potrzebny: realm importuje się już z właściwym `ADMIN_PANEL_URL`.
+
 ### Kolejne deploye
 
-Merge do `main` → po zielonym CI workflow [`deploy.yml`](.github/workflows/deploy.yml) loguje się do Azure przez OIDC (bez haseł) i robi `azd deploy` usług `api`, `keycloak`, `worker` + migracje. Usługi `postgres` CI nie wdraża: nowa rewizja kontenera bazy na chwilę nakładałaby się na starą na tym samym wolumenie danych (ryzyko uszkodzenia danych); zmianę obrazu bazy wdraża się świadomie `azd deploy postgres`. Jednorazowo ustaw zmienne repozytorium (wartości z `azd env get-values`):
+Merge do `main` → po zielonym CI workflow [`deploy.yml`](.github/workflows/deploy.yml) loguje się do Azure przez OIDC (bez haseł) i robi `azd deploy` usług `api`, `keycloak`, `worker` + migracje, a na końcu `admin` (panel to tylko pliki statyczne; jego błąd nie może zatrzymać migracji po wdrożeniu nowego API). Usługi `postgres` CI nie wdraża: nowa rewizja kontenera bazy na chwilę nakładałaby się na starą na tym samym wolumenie danych (ryzyko uszkodzenia danych); zmianę obrazu bazy wdraża się świadomie `azd deploy postgres`. Jednorazowo ustaw zmienne repozytorium (wartości z `azd env get-values`):
 
 ```bash
 gh variable set AZURE_CLIENT_ID --body "$(azd env get-value GITHUB_DEPLOY_CLIENT_ID)"

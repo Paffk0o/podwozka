@@ -5,7 +5,7 @@ Pub workspace: jedno `flutter pub get` w tym katalogu rozwiązuje zależności d
 ```
 apps/passenger      aplikacja pasażera (Android/iOS)
 apps/driver         aplikacja kierowcy (Android/iOS)
-apps/admin_web      panel admina (Flutter Web) — dodaje Agent DevOps
+apps/admin_web      panel admina (Flutter Web, tylko web) — obszar Agenta DevOps
 packages/core       logowanie (Keycloak, PKCE), Dio z tokenem, router, motyw
 packages/api_client klient API GENEROWANY z openapi/openapi.json (nie edytować ręcznie)
 ```
@@ -70,6 +70,30 @@ Zależność **`flutter_stripe`** (14.x) — tylko w `apps/passenger`: pokazuje 
 - Android wymaga dla `flutter_stripe`: `MainActivity` jako `FlutterFragmentActivity`, motywu `Theme.AppCompat.*` (także nocnego) i reguł ProGuard (`android/app/proguard-rules.pro`). Po zmianie zrób pełną przebudowę (nie hot reload). Język arkusza wybiera Stripe wg języka telefonu. Bez Apple Pay/Google Pay w MVP.
 - Aplikacja kierowcy: dla kursów kartą/BLIK pokazuje „opłacone w aplikacji” i nie ma kroku „Pobierz gotówkę”.
 
+## Panel admina (`apps/admin_web`, Flutter Web)
+
+Ekrany (NavigationRail, Material 3): **Wnioski kierowców** (filtr statusu `pending`/`approved`/`rejected`/`suspended`, szczegóły z pojazdem i gminą, podgląd dokumentów przez `view-url`, zatwierdź / odrzuć z powodem / zawieś z potwierdzeniem), **Kursy** (wszystkie filtry `GET /admin/rides`: status, gmina, zakres dat zamówienia; paginacja; kwoty w zł, statusy kursu i płatności po polsku), **Gminy i cenniki** (tylko odczyt: gminy, aktywny cennik, wersje). Dostęp tylko dla roli `admin` — inny użytkownik widzi „Brak uprawnień” i przycisk wylogowania.
+
+Uruchomienie lokalnie (stack z `docker compose up -d`, adres musi być `http://localhost:5173` — redirect klienta `admin-panel` i CORS API):
+
+```bash
+cd mobile/apps/admin_web
+flutter run -d chrome --web-port 5173          # albo -d web-server --web-port 5173
+# ten sam obraz co na Azure: docker compose --profile admin up -d --build admin  (z katalogu głównego)
+```
+
+Konfiguracja: **runtime `config.json`** obok `index.html` (`{"apiBaseUrl": …, "oidcIssuer": …}`), generowany przy starcie kontenera ze zmiennych `API_BASE_URL` i `OIDC_ISSUER` (`docker/40-admin-config.sh`). Jeden obraz działa lokalnie i na stagingu; budowanie obrazu per środowisko (`--dart-define`) wymagałoby osobnego builda dla każdego adresu. Bez `config.json` (`flutter run`) aplikacja bierze `--dart-define=API_BASE_URL=… --dart-define=OIDC_ISSUER=…`, domyślnie adresy lokalnego stacku.
+
+### Logowanie OIDC na web — `openid_client` 0.4.10
+
+`flutter_appauth` nie obsługuje web, więc panel ma własną implementację `OidcClient` z `packages/core` (`lib/auth/`): pełne przekierowanie do Keycloaka (Authorization Code + PKCE S256, klient publiczny `admin-panel`), powrót na `/` z `?code=…`, wymiana kodu, odświeżanie refresh tokenem (interceptor Dio z core), wylogowanie przez `end_session_endpoint` Keycloaka. `state` i `code_verifier` żyją w `sessionStorage` tylko na czas przekierowania; tokeny w `sessionStorage` (przeżywają odświeżenie strony, nie zamknięcie karty, nie są współdzielone między kartami).
+
+Pakiet **[`openid_client`](https://pub.dev/packages/openid_client) 0.4.10+2** (BSD-3, wydawca appsup.be, platform:web, wasm-ready, Dart `>=3.0 <4.0`): czysty Dart (bez pluginu natywnego), discovery, generowanie URL z PKCE, wymiana kodu i odświeżanie z parsowaniem błędów OAuth (`invalid_grant` → wygasła sesja). Część przeglądarkowa (przekierowanie, `sessionStorage`, czyszczenie `?code` z paska adresu) jest nasza i stoi za interfejsem `BrowserEnvironment`, a protokół za `OidcProtocol` — testy działają na Dart VM z fake'ami, bez pluginów.
+
+Odrzucone: **`oidc`** 5.x (bdaya-dev) — pełny menedżer sesji z własnym magazynem, plikiem `redirect.html` i pluginami per platforma; dla jednego klienta web to dużo zależności (dodatkowe pakiety `oidc_*`), a jego stan trudno zastąpić fake'iem w testach widgetów. `openid_client` z jego `browser.dart` (`Authenticator` w popupie/`window.location`) — sterowanie przekierowaniem i miejscem przechowywania tokenów wolimy mieć u siebie (sessionStorage, test), więc używamy tylko jego części protokołowej. Ręczna implementacja całego OAuth (bez pakietu) — więcej kodu bezpieczeństwa do utrzymania.
+
+Obraz: `apps/admin_web/Dockerfile` (kontekst `mobile/`, bo workspace): build z oficjalnego archiwum Fluttera 3.47.1 (suma SHA-256 sprawdzana; obrazów Dockera z 3.47.1 nie ma), `flutter build web --release --no-web-resources-cdn` (CanvasKit z naszego serwera, nie z gstatic), potem `nginxinc/nginx-unprivileged:1.30.1-alpine` (bez roota, port 8080): fallback SPA na `index.html`, brak cache dla `index.html`/`config.json`/bootstrapu, cache 1 h dla assetów, nagłówki bezpieczeństwa i CSP (`connect-src` tylko API i Keycloak z env).
+
 ## Testy i analiza
 
 ```bash
@@ -79,6 +103,7 @@ flutter analyze
 (cd packages/core && flutter test)
 (cd apps/passenger && flutter test)
 (cd apps/driver && flutter test)
+(cd apps/admin_web && flutter test && flutter build web --release --no-web-resources-cdn)
 ```
 
 ### Co sprawdzają testy
