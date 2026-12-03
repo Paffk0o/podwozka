@@ -219,9 +219,6 @@ class _PodwozkaMapState extends ConsumerState<PodwozkaMap> {
                 point: pin.point,
                 width: 48,
                 height: 48,
-                alignment: pin.kind == MapPinKind.pickup || pin.kind == MapPinKind.destination
-                    ? Alignment.topCenter
-                    : Alignment.center,
                 child: _PinIcon(pin: pin),
               ),
           ],
@@ -244,24 +241,31 @@ class _PinIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // Figma „Map pin”: 44 px circle, white ring, brand colour; „me” is white with a primary ring.
     final (icon, color, semantics) = switch (pin.kind) {
       MapPinKind.me => (Icons.my_location, scheme.primary, 'Twoja pozycja'),
       MapPinKind.pickup => (Icons.trip_origin, scheme.primary, 'Miejsce odbioru'),
       MapPinKind.destination => (Icons.place, scheme.error, 'Cel podróży'),
       MapPinKind.driver => (Icons.local_taxi, scheme.tertiary, 'Kierowca'),
     };
-    Widget child = Icon(icon, color: color, size: pin.kind == MapPinKind.destination ? 44 : 32);
-    if (pin.kind == MapPinKind.driver || pin.kind == MapPinKind.me) {
-      child = DecoratedBox(
+    final isMe = pin.kind == MapPinKind.me;
+    final ring = scheme.surfaceContainerLowest;
+    return Semantics(
+      label: pin.label ?? semantics,
+      child: Container(
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
-          color: scheme.surface,
+          color: isMe ? ring : color,
           shape: BoxShape.circle,
-          boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black26)],
+          border: Border.all(color: isMe ? scheme.primary : ring, width: isMe ? 2 : 3),
+          boxShadow: const [
+            BoxShadow(color: Color(0x2E000000), offset: Offset(0, 2), blurRadius: 6),
+          ],
         ),
-        child: Padding(padding: const EdgeInsets.all(4), child: child),
-      );
-    }
-    return Semantics(label: pin.label ?? semantics, child: child);
+        child: Icon(icon, size: 24, color: isMe ? scheme.primary : Colors.white),
+      ),
+    );
   }
 }
 

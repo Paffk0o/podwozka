@@ -58,8 +58,11 @@ class HistoryScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Historia przejazdów')),
       body: switch (history) {
-        AsyncData(:final value) when value.items.isEmpty => const Center(
-          child: Text('Nie masz jeszcze zakończonych przejazdów.'),
+        AsyncData(:final value) when value.items.isEmpty => StateView.empty(
+          message: 'Nie masz jeszcze zakończonych przejazdów.',
+          actionLabel: 'Zamów przejazd',
+          actionIcon: Icons.local_taxi,
+          onAction: () => context.go(Routes.home),
         ),
         AsyncData(:final value) => RefreshIndicator(
           onRefresh: () => ref.refresh(historyProvider.future),
@@ -69,37 +72,35 @@ class HistoryScreen extends ConsumerWidget {
               return false;
             },
             child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, Space.md),
               itemCount: value.items.length + (value.loadingMore ? 1 : 0),
-              separatorBuilder: (_, _) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const SizedBox(height: Space.sm),
               itemBuilder: (context, index) {
                 if (index >= value.items.length) {
                   return const Padding(
-                    padding: EdgeInsets.all(16),
+                    padding: EdgeInsets.all(Space.md),
                     child: Center(child: CircularProgressIndicator()),
                   );
                 }
                 final ride = value.items[index];
-                return ListTile(
-                  title: Text(
-                    ride.destination.address,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    '${formatDateTime(ride.scheduledAt ?? ride.requestedAt)} · ${rideStatusLabel(ride.status)}',
-                  ),
-                  trailing: Text(formatMoney(ride.price)),
+                return RideCard(
+                  header: formatDateTime(ride.scheduledAt ?? ride.requestedAt),
+                  status: RideStatusChip(ride.status),
+                  pickup: ride.pickup.address,
+                  destination: ride.destination.address,
+                  meta: '${formatDistance(ride.distanceM)} · ${paymentLabel(ride.paymentMethod)}',
+                  price: formatMoney(ride.price),
                   onTap: () => context.push(Routes.rideDetails(ride.id)),
                 );
               },
             ),
           ),
         ),
-        AsyncError(:final error) => _Retry(
+        AsyncError(:final error) => StateView.error(
           message: apiErrorMessage(error),
           onRetry: () => ref.invalidate(historyProvider),
         ),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const StateView.loading(),
       },
     );
   }
@@ -133,16 +134,17 @@ class RideDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ride = ref.watch(rideDetailsProvider(rideId));
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Przejazd')),
       body: switch (ride) {
         AsyncData(:final value) => ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(Space.md),
           children: [
             SizedBox(
               height: 220,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(Radii.lg),
                 child: PodwozkaMap(
                   pins: [
                     MapPin(value.pickup.toLatLng(), MapPinKind.pickup),
@@ -155,25 +157,27 @@ class RideDetailsScreen extends ConsumerWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            Text(rideStatusLabel(value.status), style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: Space.md),
+            Align(alignment: Alignment.centerLeft, child: RideStatusChip(value.status)),
+            const SizedBox(height: Space.xs),
             Text(
               value.scheduledAt != null
                   ? 'Odbiór: ${formatDateTime(value.scheduledAt!)}'
                   : 'Zamówiony: ${formatDateTime(value.requestedAt)}',
+              style: theme.textTheme.titleLarge,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.sm),
             RideRouteSummary(ride: value),
             if (value.driver != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.sm),
               DriverCard(driver: value.driver!),
             ],
             if (value.cancelReason != null) ...[
-              const SizedBox(height: 8),
-              Text('Powód anulowania: ${value.cancelReason}'),
+              const SizedBox(height: Space.sm),
+              InlineMessage('Powód anulowania: ${value.cancelReason}'),
             ],
             if (stageOf(value.status).canCancel) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: Space.md),
               OutlinedButton.icon(
                 onPressed: () => _cancel(context, ref),
                 icon: const Icon(Icons.close),
@@ -182,34 +186,12 @@ class RideDetailsScreen extends ConsumerWidget {
             ],
           ],
         ),
-        AsyncError(:final error) => _Retry(
+        AsyncError(:final error) => StateView.error(
           message: apiErrorMessage(error),
           onRetry: () => ref.invalidate(rideDetailsProvider(rideId)),
         ),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const StateView.loading(),
       },
     );
   }
-}
-
-class _Retry extends StatelessWidget {
-  const _Retry({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          FilledButton(onPressed: onRetry, child: const Text('Spróbuj ponownie')),
-        ],
-      ),
-    ),
-  );
 }

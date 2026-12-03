@@ -13,6 +13,12 @@ Me _me({String? name, String? phone}) => Me(
   roles: const ['passenger'],
 );
 
+/// The input of a [PodwozkaTextField] (its label is a separate Text above the box).
+Finder fieldLabelled(String label) => find.descendant(
+  of: find.widgetWithText(PodwozkaTextField, label),
+  matching: find.byType(TextFormField),
+);
+
 /// Replaces the API-backed profile with an in-memory one.
 class FakeMeController extends MeController {
   FakeMeController(this.initial);
@@ -60,8 +66,8 @@ void main() {
     expect(find.text('Podaj numer telefonu.'), findsOneWidget);
     expect(fake.saved, isEmpty);
 
-    await tester.enterText(find.widgetWithText(TextFormField, 'Imię i nazwisko'), ' Anna Nowak ');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Telefon'), '600 100 200');
+    await tester.enterText(fieldLabelled('Imię i nazwisko'), ' Anna Nowak ');
+    await tester.enterText(fieldLabelled('Telefon'), '600 100 200');
     await tester.tap(find.text('Zapisz i przejdź dalej'));
     await tester.pumpAndSettle();
 
