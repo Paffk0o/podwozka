@@ -38,6 +38,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       MaterialPageRoute(
         builder: (_) => PlaceSearchScreen(
           title: pickup ? 'Skąd? Wpisz adres' : 'Dokąd jedziesz?',
+          label: pickup ? 'Skąd?' : 'Dokąd?',
           onUseMyLocation: pickup ? controller.locateMe : null,
         ),
       ),
@@ -98,6 +99,8 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
     final pickup = order.pickup;
     final destination = order.destination;
     final route = decodePolyline(quote?.routePolyline);
+    final scheme = Theme.of(context).colorScheme;
+    final ready = pickup != null && destination != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -142,17 +145,20 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                       ref.read(orderControllerProvider.notifier).setPickupFromPin(point),
                 ),
                 Positioned(
-                  right: 12,
-                  bottom: 12,
-                  child: FloatingActionButton.small(
+                  right: Space.md,
+                  bottom: Space.sm,
+                  child: FloatingActionButton(
                     heroTag: 'locate',
                     tooltip: 'Moja lokalizacja',
+                    backgroundColor: scheme.surfaceContainerLowest,
+                    foregroundColor: scheme.primary,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
                     onPressed: order.locating
                         ? null
                         : () => ref.read(orderControllerProvider.notifier).locateMe(),
                     child: order.locating
                         ? const SizedBox.square(
-                            dimension: 18,
+                            dimension: 24,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.my_location),
@@ -161,133 +167,73 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               ],
             ),
           ),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
-            child: Material(
-              elevation: 8,
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Flexible(
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                        children: [
-                          _AddressTile(
-                            icon: Icons.trip_origin,
-                            label: 'Skąd',
-                            value: pickup?.address,
-                            placeholder: order.locating
-                                ? 'Ustalamy Twoją lokalizację…'
-                                : 'Wybierz miejsce odbioru',
-                            onTap: () => _search(pickup: true),
-                          ),
-                          _AddressTile(
-                            icon: Icons.place,
-                            label: 'Dokąd',
-                            value: destination?.address,
-                            placeholder: 'Dokąd jedziesz?',
-                            onTap: () => _search(pickup: false),
-                          ),
-                          if (destination == null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4, left: 8),
-                              child: Text(
-                                'Wskazówka: przytrzymaj palec na mapie, aby ustawić miejsce odbioru.',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                          if (pickup != null && destination != null) ...[
-                            const SizedBox(height: 12),
-                            _WhenSelector(
-                              scheduledAt: order.scheduledAt,
-                              onNow: () =>
-                                  ref.read(orderControllerProvider.notifier).setSchedule(null),
-                              onLater: _pickSchedule,
-                            ),
-                            const SizedBox(height: 12),
-                            _QuoteSummary(quote: quote, loading: order.quoting),
-                            const SizedBox(height: 12),
-                            const _PaymentMethods(),
-                          ],
-                          if (order.error != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              order.error!,
-                              style: TextStyle(color: Theme.of(context).colorScheme.error),
-                            ),
-                          ],
-                          const _Reservations(),
-                        ],
-                      ),
+          PodwozkaSheet(
+            maxHeightFactor: 0.65,
+            // Pinned below the scrolling content — always visible.
+            footer: ready
+                ? FilledButton.icon(
+                    onPressed: order.canOrder ? _order : null,
+                    icon: order.submitting
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(order.isReservation ? Icons.event : Icons.local_taxi),
+                    label: Text(
+                      order.isReservation
+                          ? 'Zarezerwuj na ${formatDateTime(order.scheduledAt!)}'
+                          : 'Zamów przejazd',
                     ),
-                    // Pinned below the scrolling content — always visible.
-                    if (pickup != null && destination != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: FilledButton(
-                          onPressed: order.canOrder ? _order : null,
-                          child: order.submitting
-                              ? const SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : Text(
-                                  order.isReservation
-                                      ? 'Zarezerwuj na ${formatDateTime(order.scheduledAt!)}'
-                                      : 'Zamów przejazd',
-                                ),
-                        ),
-                      ),
-                  ],
+                  )
+                : null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AddressField(
+                  kind: AddressKind.pickup,
+                  label: 'Skąd',
+                  value: pickup?.address,
+                  placeholder: order.locating
+                      ? 'Ustalamy Twoją lokalizację…'
+                      : 'Wybierz miejsce odbioru',
+                  onTap: () => _search(pickup: true),
                 ),
-              ),
+                const SizedBox(height: Space.xs),
+                AddressField(
+                  kind: AddressKind.destination,
+                  label: 'Dokąd',
+                  value: destination?.address,
+                  placeholder: 'Dokąd jedziesz?',
+                  onTap: () => _search(pickup: false),
+                ),
+                if (destination == null) ...[
+                  const SizedBox(height: Space.sm),
+                  const InlineMessage(
+                    'Wskazówka: przytrzymaj palec na mapie, aby ustawić miejsce odbioru.',
+                  ),
+                ],
+                if (ready) ...[
+                  const SizedBox(height: Space.sm),
+                  _WhenSelector(
+                    scheduledAt: order.scheduledAt,
+                    onNow: () => ref.read(orderControllerProvider.notifier).setSchedule(null),
+                    onLater: _pickSchedule,
+                  ),
+                  const SizedBox(height: Space.sm),
+                  _QuoteSummary(quote: quote, loading: order.quoting),
+                  const SizedBox(height: Space.sm),
+                  const _PaymentMethods(),
+                ],
+                if (order.error != null) ...[
+                  const SizedBox(height: Space.sm),
+                  InlineMessage(order.error!, kind: InlineMessageKind.error),
+                ],
+                const _Reservations(),
+              ],
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _AddressTile extends StatelessWidget {
-  const _AddressTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.placeholder,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final String? value;
-  final String placeholder;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      leading: Icon(
-        icon,
-        color: label == 'Dokąd' ? theme.colorScheme.error : theme.colorScheme.primary,
-      ),
-      title: Text(label, style: theme.textTheme.labelMedium),
-      subtitle: Text(
-        value ?? placeholder,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: value == null
-            ? theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)
-            : theme.textTheme.bodyLarge,
-      ),
-      trailing: const Icon(Icons.search),
-      onTap: onTap,
     );
   }
 }
@@ -300,18 +246,17 @@ class _WhenSelector extends StatelessWidget {
   final VoidCallback onLater;
 
   @override
-  Widget build(BuildContext context) => SegmentedButton<bool>(
+  Widget build(BuildContext context) => PillSegmentedControl<bool>(
     segments: [
-      const ButtonSegment(value: false, icon: Icon(Icons.bolt), label: Text('Teraz')),
-      ButtonSegment(
+      const PillSegment(value: false, icon: Icons.bolt, label: 'Teraz'),
+      PillSegment(
         value: true,
-        icon: const Icon(Icons.event),
-        label: Text(scheduledAt == null ? 'Na później' : formatDateTime(scheduledAt!)),
+        icon: Icons.event,
+        label: scheduledAt == null ? 'Na później' : formatDateTime(scheduledAt!),
       ),
     ],
-    selected: {scheduledAt != null},
-    showSelectedIcon: false,
-    onSelectionChanged: (selection) => selection.first ? onLater() : onNow(),
+    selected: scheduledAt != null,
+    onChanged: (later) => later ? onLater() : onNow(),
   );
 }
 
@@ -323,14 +268,13 @@ class _QuoteSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     if (loading) {
       return const Padding(
-        padding: EdgeInsets.all(8),
+        padding: EdgeInsets.all(Space.xs),
         child: Row(
           children: [
             SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-            SizedBox(width: 12),
+            SizedBox(width: Space.sm),
             Text('Liczymy cenę…'),
           ],
         ),
@@ -338,27 +282,9 @@ class _QuoteSummary extends StatelessWidget {
     }
     final q = quote;
     if (q == null) return const SizedBox.shrink();
-    return Card.filled(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(formatMoney(q.price), style: theme.textTheme.headlineSmall),
-                  Text(
-                    '${formatDuration(q.durationS)} · ${formatDistance(q.distanceM)} · ${q.regionName}',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
-            Text('Cena stała', style: theme.textTheme.labelSmall),
-          ],
-        ),
-      ),
+    return QuoteCard(
+      price: formatMoney(q.price),
+      meta: '${formatDuration(q.durationS)} · ${formatDistance(q.distanceM)} · ${q.regionName}',
     );
   }
 }
@@ -372,22 +298,41 @@ class _PaymentMethods extends ConsumerWidget {
         ref.watch(availablePaymentMethodsProvider).value ?? const [PaymentMethod.cash];
     final selected = ref.watch(orderControllerProvider.select((o) => o.paymentMethod));
     final effective = available.contains(selected) ? selected : PaymentMethod.cash;
-    Widget chip(PaymentMethod method, IconData icon, String label) => ChoiceChip(
-      avatar: Icon(icon),
-      label: Text(label),
-      selected: effective == method,
-      onSelected: available.contains(method)
-          ? (_) => ref.read(orderControllerProvider.notifier).setPaymentMethod(method)
-          : null,
-    );
-    return Wrap(
-      spacing: 8,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    Widget option(PaymentMethod method, IconData icon, String title, String subtitle) {
+      final enabled = available.contains(method);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: Space.xs),
+        child: PaymentOption(
+          icon: icon,
+          title: title,
+          subtitle: enabled ? subtitle : 'Wkrótce',
+          selected: effective == method,
+          enabled: enabled,
+          onTap: () => ref.read(orderControllerProvider.notifier).setPaymentMethod(method),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        chip(PaymentMethod.cash, Icons.payments_outlined, 'Gotówka'),
-        chip(PaymentMethod.card, Icons.credit_card, 'Karta'),
-        chip(PaymentMethod.blik, Icons.phone_iphone, 'BLIK'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.xs),
+          child: Text('Jak chcesz zapłacić?', style: Theme.of(context).textTheme.titleLarge),
+        ),
+        option(
+          PaymentMethod.cash,
+          Icons.payments_outlined,
+          'Gotówka',
+          'Zapłać kierowcy po dojechaniu',
+        ),
+        option(PaymentMethod.card, Icons.credit_card, 'Karta', 'Płatność kartą w aplikacji'),
+        option(
+          PaymentMethod.blik,
+          Icons.phone_iphone,
+          'BLIK',
+          'Wpiszesz 6-cyfrowy kod z aplikacji banku',
+        ),
       ],
     );
   }
@@ -403,13 +348,12 @@ class _Reservations extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 16),
-        Text('Twoje rezerwacje', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: Space.md),
+        Text('Twoje rezerwacje', style: Theme.of(context).textTheme.titleLarge),
         for (final ride in reservations)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(ride.driver == null ? Icons.schedule : Icons.event_available),
-            title: Text(formatDateTime(ride.scheduledAt ?? ride.requestedAt)),
+          PodwozkaListItem(
+            icon: ride.driver == null ? Icons.schedule : Icons.event_available,
+            title: formatDateTime(ride.scheduledAt ?? ride.requestedAt),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -421,7 +365,7 @@ class _Reservations extends ConsumerWidget {
                 ),
               ],
             ),
-            isThreeLine: true,
+            trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.rideDetails(ride.id)),
           ),
       ],

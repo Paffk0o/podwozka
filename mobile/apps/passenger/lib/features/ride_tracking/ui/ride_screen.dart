@@ -23,17 +23,24 @@ class RideScreen extends ConsumerWidget {
     final route = decodePolyline(ride.routePolyline);
     final driverLocation = stage.showsDriver ? tracked.driverLocation : null;
     final connection = ref.watch(wsConnectionStateProvider).value;
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(stage.title),
         automaticallyImplyLeading: false,
         bottom: connection == WsConnectionState.waitingToReconnect
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(24),
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(24),
                 child: Padding(
-                  padding: EdgeInsets.only(bottom: 4),
-                  child: Text('Łączenie z serwerem…'),
+                  padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.xxs),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Łączenie z serwerem…',
+                      style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.error),
+                    ),
+                  ),
                 ),
               )
             : null,
@@ -52,23 +59,20 @@ class RideScreen extends ConsumerWidget {
               attributionAlignment: Alignment.topRight,
             ),
           ),
-          Material(
-            elevation: 8,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                child: stage.isFinished
-                    ? _Finished(tracked: tracked)
-                    : _InProgress(tracked: tracked),
-              ),
-            ),
+          PodwozkaSheet(
+            child: stage.isFinished ? _Finished(tracked: tracked) : _InProgress(tracked: tracked),
           ),
         ],
       ),
     );
   }
 }
+
+/// Spinner used instead of an icon inside a button while a request is running.
+const _buttonSpinner = SizedBox.square(
+  dimension: 20,
+  child: CircularProgressIndicator(strokeWidth: 2),
+);
 
 class _InProgress extends ConsumerStatefulWidget {
   const _InProgress({required this.tracked});
@@ -117,25 +121,28 @@ class _InProgressState extends ConsumerState<_InProgress> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (stage == PassengerStage.searching) ...[
-          const LinearProgressIndicator(),
-          const SizedBox(height: 12),
+        if (stage == PassengerStage.awaitingPayment)
+          _PaymentPanel(tracked: tracked)
+        else ...[
+          Align(alignment: Alignment.centerLeft, child: RideStatusChip(ride.status)),
+          if (etaText != null) ...[
+            const SizedBox(height: Space.xs),
+            Text(etaText, style: theme.textTheme.headlineSmall),
+          ],
+          if (stage == PassengerStage.searching) ...[
+            const SizedBox(height: Space.sm),
+            const LinearProgressIndicator(),
+          ],
         ],
-        if (stage == PassengerStage.awaitingPayment) _PaymentPanel(tracked: tracked),
-        if (etaText != null) Text(etaText, style: theme.textTheme.titleMedium),
-        if (driver != null) DriverCard(driver: driver),
-        const SizedBox(height: 4),
+        if (driver != null) ...[const SizedBox(height: Space.sm), DriverCard(driver: driver)],
+        const SizedBox(height: Space.sm),
         RideRouteSummary(ride: ride),
-        if (ride.paymentMethod == PaymentMethod.cash && !stage.isFinished)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'Zapłać kierowcy gotówką po dojechaniu na miejsce.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
+        if (ride.paymentMethod == PaymentMethod.cash && !stage.isFinished) ...[
+          const SizedBox(height: Space.sm),
+          const InlineMessage('Zapłać kierowcy gotówką po dojechaniu na miejsce.'),
+        ],
         if (stage.canCancel) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.sm),
           OutlinedButton.icon(
             onPressed: _cancelling ? null : _cancel,
             icon: const Icon(Icons.close),
@@ -165,17 +172,17 @@ class _PaymentPanel extends ConsumerWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          InlineMessage(
             failed && !interrupted ? 'Płatność nie powiodła się.' : message,
-            style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.error),
+            kind: InlineMessageKind.error,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: Space.xs),
           Text(
             tracked.canRetryPayment ? 'Możesz spróbować ponownie albo anulować przejazd.' : 'Jeśli płatność nie zostanie potwierdzona w ciągu 15 minut, przejazd zostanie anulowany.',
             style: theme.textTheme.bodyMedium,
           ),
           if (tracked.canRetryPayment) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.sm),
             FilledButton.icon(
               onPressed: () => ref
                   .read(activeRideProvider.notifier)
@@ -184,29 +191,25 @@ class _PaymentPanel extends ConsumerWidget {
               label: const Text('Spróbuj ponownie'),
             ),
           ],
-          const SizedBox(height: 8),
         ],
       );
     }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const LinearProgressIndicator(),
-          const SizedBox(height: 12),
-          Text(
-            presenting ? 'Otwieramy płatność…' : 'Potwierdzamy płatność…',
-            style: theme.textTheme.titleMedium,
-          ),
-          Text(
-            presenting
-                ? 'Dokończ płatność w oknie Stripe.'
-                : 'Czekamy na potwierdzenie z banku. To zajmie chwilę.',
-            style: theme.textTheme.bodyMedium,
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LinearProgressIndicator(),
+        const SizedBox(height: Space.sm),
+        Text(
+          presenting ? 'Otwieramy płatność…' : 'Potwierdzamy płatność…',
+          style: theme.textTheme.headlineSmall,
+        ),
+        Text(
+          presenting
+              ? 'Dokończ płatność w oknie Stripe.'
+              : 'Czekamy na potwierdzenie z banku. To zajmie chwilę.',
+          style: theme.textTheme.bodyMedium,
+        ),
+      ],
     );
   }
 }
@@ -255,10 +258,7 @@ class _FinishedState extends ConsumerState<_Finished> {
     final tracked = widget.tracked;
     final ride = tracked.ride;
     final stage = tracked.stage;
-    final done = FilledButton(
-      onPressed: () => ref.read(activeRideProvider.notifier).dismiss(),
-      child: Text(stage == PassengerStage.completed ? 'Gotowe' : 'Zamów ponownie'),
-    );
+    final dismiss = ref.read(activeRideProvider.notifier).dismiss;
 
     if (stage != PassengerStage.completed) {
       final message = switch (stage) {
@@ -274,14 +274,19 @@ class _FinishedState extends ConsumerState<_Finished> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(message, style: theme.textTheme.bodyLarge),
-          if (ride.paymentMethod != PaymentMethod.cash)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text('Płatność: ${paymentSummary(ride)}', style: theme.textTheme.bodyMedium),
-            ),
-          const SizedBox(height: 16),
-          done,
+          Align(alignment: Alignment.centerLeft, child: RideStatusChip(ride.status)),
+          const SizedBox(height: Space.xs),
+          Text(message, style: theme.textTheme.titleLarge),
+          if (ride.paymentMethod != PaymentMethod.cash) ...[
+            const SizedBox(height: Space.xs),
+            Text('Płatność: ${paymentSummary(ride)}', style: theme.textTheme.bodyMedium),
+          ],
+          const SizedBox(height: Space.md),
+          FilledButton.icon(
+            onPressed: dismiss,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Zamów ponownie'),
+          ),
         ],
       );
     }
@@ -290,42 +295,54 @@ class _FinishedState extends ConsumerState<_Finished> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Align(alignment: Alignment.centerLeft, child: RideStatusChip(ride.status)),
+        const SizedBox(height: Space.xxs),
         Text(
           '${ride.paymentMethod == PaymentMethod.cash ? 'Do zapłaty' : 'Cena'}: '
           '${formatMoney(ride.price)}',
-          style: theme.textTheme.headlineSmall,
+          style: theme.textTheme.headlineLarge,
         ),
         Text(
           '${formatDistance(ride.distanceM)} · ${formatDuration(ride.durationS)} · '
           '${paymentSummary(ride)}',
+          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: Space.md),
         if (tracked.rated)
-          const Text('Dziękujemy za ocenę!', textAlign: TextAlign.center)
+          Text(
+            'Dziękujemy za ocenę!',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge,
+          )
         else ...[
           Text(
             ride.driver == null
                 ? 'Jak oceniasz przejazd?'
                 : 'Jak oceniasz kierowcę ${ride.driver!.fullName}?',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium,
+            style: theme.textTheme.titleLarge,
           ),
-          StarRating(value: _stars, onChanged: (v) => setState(() => _stars = v)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: RatingStars(value: _stars, onChanged: (v) => setState(() => _stars = v)),
+          ),
           if (_stars > 0) ...[
-            TextField(
+            PodwozkaTextField(
               controller: _comment,
-              decoration: const InputDecoration(labelText: 'Komentarz (opcjonalnie)'),
+              label: 'Komentarz (opcjonalnie)',
+              hint: 'Napisz kilka słów…',
               maxLength: 500,
               maxLines: 2,
             ),
-            FilledButton.tonal(
+            const SizedBox(height: Space.xs),
+            FilledButton.tonalIcon(
               onPressed: _sending ? null : _rate,
-              child: const Text('Wyślij ocenę'),
+              icon: _sending ? _buttonSpinner : null,
+              label: const Text('Wyślij ocenę'),
             ),
           ],
         ],
-        const SizedBox(height: 8),
-        done,
+        const SizedBox(height: Space.xs),
+        TextButton(onPressed: dismiss, child: const Text('Gotowe')),
       ],
     );
   }

@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/api_error.dart';
 import '../api/me.dart';
 import '../providers.dart';
+import '../ui/components/form_components.dart';
+import '../ui/components/messages.dart';
+import '../ui/tokens.dart';
 import 'profile_validation.dart';
 
 /// Shows [child] once the profile has a name and phone; otherwise the completion form.
@@ -23,7 +26,7 @@ class ProfileGate extends ConsumerWidget {
         initialPhone: value.phone,
       ),
       AsyncError(:final error) => _ProfileError(message: apiErrorMessage(error)),
-      _ => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      _ => const Scaffold(body: StateView.loading()),
     };
   }
 }
@@ -35,24 +38,18 @@ class _ProfileError extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () => ref.invalidate(meProvider),
-              child: const Text('Spróbuj ponownie'),
-            ),
-            TextButton(
-              onPressed: () => ref.read(authControllerProvider.notifier).logout(),
-              child: const Text('Wyloguj'),
-            ),
-          ],
-        ),
+    body: SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            child: StateView.error(message: message, onRetry: () => ref.invalidate(meProvider)),
+          ),
+          TextButton(
+            onPressed: () => ref.read(authControllerProvider.notifier).logout(),
+            child: const Text('Wyloguj'),
+          ),
+          const SizedBox(height: Space.md),
+        ],
       ),
     ),
   );
@@ -118,49 +115,58 @@ class _ProfileFormScreenState extends ConsumerState<ProfileFormScreen> {
       body: SafeArea(
         child: Form(
           key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(24),
+          child: Column(
             children: [
-              Text(
-                'Kierowca i pasażer widzą swoje imię i mogą do siebie zadzwonić. '
-                'Podaj dane, których używasz na co dzień.',
-                style: theme.textTheme.bodyLarge,
-              ),
-              const SizedBox(height: 24),
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Imię i nazwisko'),
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.name],
-                validator: validateFullName,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _phone,
-                decoration: const InputDecoration(
-                  labelText: 'Telefon',
-                  hintText: '600 100 200',
-                  prefixText: '+48 ',
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, Space.md),
+                  children: [
+                    Text(
+                      'Kierowca i pasażer widzą swoje imię i mogą do siebie zadzwonić. '
+                      'Podaj dane, których używasz na co dzień.',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: Space.lg),
+                    PodwozkaTextField(
+                      controller: _name,
+                      label: 'Imię i nazwisko',
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
+                      validator: validateFullName,
+                    ),
+                    const SizedBox(height: Space.lg),
+                    PodwozkaTextField(
+                      controller: _phone,
+                      label: 'Telefon',
+                      hint: '600 100 200',
+                      prefixText: '+48 ',
+                      helper: 'Np. 600 100 200 — kierowca zadzwoni, jeśli nie znajdzie adresu.',
+                      keyboardType: TextInputType.phone,
+                      autofillHints: const [AutofillHints.telephoneNumber],
+                      validator: validatePhone,
+                      onFieldSubmitted: (_) => _save(),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: Space.md),
+                      InlineMessage(_error!, kind: InlineMessageKind.error),
+                    ],
+                  ],
                 ),
-                keyboardType: TextInputType.phone,
-                autofillHints: const [AutofillHints.telephoneNumber],
-                validator: validatePhone,
-                onFieldSubmitted: (_) => _save(),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-              ],
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Zapisz i przejdź dalej'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.lg),
+                child: FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: _saving
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Zapisz i przejdź dalej'),
+                ),
               ),
             ],
           ),

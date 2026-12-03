@@ -17,27 +17,15 @@ class HomeScreen extends ConsumerWidget {
       AsyncData(:final value?) => RideScreen(tracked: value),
       AsyncData() => const OrderScreen(),
       AsyncError(:final error) when !active.isLoading => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(apiErrorMessage(error), textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () => ref.invalidate(activeRideProvider),
-                  child: const Text('Spróbuj ponownie'),
-                ),
-              ],
-            ),
-          ),
+        body: StateView.error(
+          message: apiErrorMessage(error),
+          onRetry: () => ref.invalidate(activeRideProvider),
         ),
       ),
       // Keep showing the previous screen while reloading after a reconnect.
       _ when active.value != null => RideScreen(tracked: active.value!),
       _ when active.hasValue => const OrderScreen(),
-      _ => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      _ => const Scaffold(body: StateView.loading()),
     };
   }
 }

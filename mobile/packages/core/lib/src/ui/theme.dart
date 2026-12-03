@@ -85,7 +85,8 @@ ThemeData podwozkaTheme(Brightness brightness, {bool compact = false}) {
   final scheme = brightness == Brightness.dark ? podwozkaDarkScheme : podwozkaLightScheme;
   final textTheme = _textTheme(brightness)
       .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
-  final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md));
+  // Figma: buttons are pills (`radius/full`).
+  const buttonShape = StadiumBorder();
   final buttonSize = compact ? const Size(64, 44) : const Size.fromHeight(56);
   final buttonText = textTheme.labelLarge;
   OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
@@ -129,7 +130,7 @@ ThemeData podwozkaTheme(Brightness brightness, {bool compact = false}) {
         minimumSize: buttonSize,
         shape: buttonShape,
         textStyle: buttonText,
-        side: BorderSide(color: scheme.outline),
+        side: BorderSide(color: scheme.outline, width: 1.5),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -141,7 +142,7 @@ ThemeData podwozkaTheme(Brightness brightness, {bool compact = false}) {
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: scheme.surfaceContainerLow,
+      fillColor: scheme.surfaceContainerLowest,
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
       border: border(scheme.outline),
       enabledBorder: border(scheme.outline),
@@ -201,6 +202,11 @@ ThemeData podwozkaTheme(Brightness brightness, {bool compact = false}) {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.xl)),
       ),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      linearMinHeight: 6,
+      borderRadius: BorderRadius.circular(3),
+      linearTrackColor: scheme.surfaceContainerHighest,
     ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
     listTileTheme: ListTileThemeData(

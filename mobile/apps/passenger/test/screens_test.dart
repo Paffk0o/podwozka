@@ -87,11 +87,11 @@ void main() {
     expect(find.text('66,93 zł'), findsOneWidget);
     expect(find.textContaining('Gmina Wieliczka'), findsOneWidget);
     expect(find.text('Zamów przejazd'), findsOneWidget);
-    final card = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Karta'));
-    final blik = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'BLIK'));
-    final cash = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Gotówka'));
-    expect(card.onSelected, isNull);
-    expect(blik.onSelected, isNull);
+    final card = tester.widget<PaymentOption>(find.widgetWithText(PaymentOption, 'Karta'));
+    final blik = tester.widget<PaymentOption>(find.widgetWithText(PaymentOption, 'BLIK'));
+    final cash = tester.widget<PaymentOption>(find.widgetWithText(PaymentOption, 'Gotówka'));
+    expect(card.enabled, isFalse);
+    expect(blik.enabled, isFalse);
     expect(cash.selected, isTrue);
 
     await tester.tap(find.text('Zamów przejazd'));
@@ -120,12 +120,14 @@ void main() {
       ..active = [aRide(status: RideStatus.accepted, driver: jan)];
     await pumpHome(tester, repo);
 
+    await tester.ensureVisible(find.text('Anuluj przejazd'));
     await tester.tap(find.text('Anuluj przejazd'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nie anuluj'));
     await tester.pumpAndSettle();
     expect(repo.cancels, isEmpty);
 
+    await tester.ensureVisible(find.text('Anuluj przejazd'));
     await tester.tap(find.text('Anuluj przejazd'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Zmiana planów'));

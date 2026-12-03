@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_stripe/flutter_stripe.dart' as stripe;
 import 'package:flutter_test/flutter_test.dart';
@@ -466,9 +465,9 @@ void main() {
     }
 
     Future<void> orderWithCard(WidgetTester tester) async {
-      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Karta'));
+      await tester.ensureVisible(find.widgetWithText(PaymentOption, 'Karta'));
       await tester.pump();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Karta'));
+      await tester.tap(find.widgetWithText(PaymentOption, 'Karta'));
       await tester.pump();
       await tester.tap(find.text('Zamów przejazd'));
       await tester.pump(_tick);
@@ -478,15 +477,15 @@ void main() {
     testWidgets('card and BLIK are selectable when /config enables them', (tester) async {
       await order(tester);
 
-      ChoiceChip chip(String label) =>
-          tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label));
-      expect(chip('Karta').onSelected, isNotNull);
-      expect(chip('BLIK').onSelected, isNotNull);
+      PaymentOption chip(String label) =>
+          tester.widget<PaymentOption>(find.widgetWithText(PaymentOption, label));
+      expect(chip('Karta').enabled, isTrue);
+      expect(chip('BLIK').enabled, isTrue);
       expect(chip('Gotówka').selected, isTrue);
 
-      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'BLIK'));
+      await tester.ensureVisible(find.widgetWithText(PaymentOption, 'BLIK'));
       await tester.pump();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'BLIK'));
+      await tester.tap(find.widgetWithText(PaymentOption, 'BLIK'));
       await tester.pump();
       expect(chip('BLIK').selected, isTrue);
       expect(chip('Gotówka').selected, isFalse);
