@@ -69,3 +69,11 @@ Zasady: punkty po kolei, mały PR na punkt, merge po zielonym CI. Azure: tylko g
 - Stripe: klucze testowe w `.env` (lokalnie: `STRIPE_WEBHOOK_SECRET` ze stripe-cli; `STRIPE_WEBHOOK_SECRET_STAGING` dla Dashboard) i w azd env `staging`. Po zmianie wartości sekretu ACA — restart rewizji API i workera.
 - Pkt 4 (panel admina, #67): kod, obraz, Bicep `ca-admin`, CI i test na żywo lokalnie gotowe; do odhaczenia po wdrożeniu na staging: `azd provision` → `azd deploy admin` → `python infra/keycloak/sync_admin_panel_client.py` (README, „Panel admina na stagingu”) i sprawdzeniu logowania na `ADMIN_PANEL_URL`.
 - Sekrety azd są w `C:\Users\szcze\podwozka\.azure\staging` (worktree agenta zniknął — odtworzone z sekretów ACA).
+
+## Etap 4 — wygląd z Figmy
+
+- [x] Motyw z Figmy w core (jasny/ciemny) — #75
+- [ ] Ekrany pasażera
+- [ ] Ekrany kierowcy
+- [ ] Panel admina
+- [ ] Zrzuty przed/po, README i demo.md
