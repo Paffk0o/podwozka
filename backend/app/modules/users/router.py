@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Path, status
 
 from app.core.db import SessionDep
 from app.core.errors import STUB_RESPONSES, not_implemented
@@ -78,3 +80,20 @@ async def register_device_token(
     principal: PrincipalDep, session: SessionDep, body: DeviceTokenIn
 ) -> None:
     await service.register_device_token(session, principal, body)
+
+
+@router.delete(
+    "/device-tokens/{token}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Wyrejestruj token push (FCM) urządzenia",
+    description=(
+        "Wywołuj przy wylogowaniu, zanim aplikacja usunie tokeny logowania. Idempotentne: "
+        "nieznany token albo token innego użytkownika → też 204 (nic się nie zmienia)."
+    ),
+)
+async def unregister_device_token(
+    principal: PrincipalDep,
+    session: SessionDep,
+    token: Annotated[str, Path(min_length=10, max_length=4096, description="Token FCM")],
+) -> None:
+    await service.unregister_device_token(session, principal, token)

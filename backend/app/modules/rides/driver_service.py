@@ -55,7 +55,7 @@ async def perform_action(
             ride.passenger_id,
             "Kierowca na miejscu",
             f"Kierowca czeka: {ride.pickup_address}",
-            {"type": "ride.status", "ride_id": str(ride.id), "status": ride.status},
+            {"type": "ride.status", "ride_id": str(ride.id), "status": str(ride.status)},
             push_only=True,
         )
     await service.commit(session)

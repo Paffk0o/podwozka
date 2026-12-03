@@ -14,6 +14,7 @@ Method | HTTP request | Description
 [**getMe**](MeApi.md#getme) | **GET** /me | Mój profil
 [**registerDeviceToken**](MeApi.md#registerdevicetoken) | **PUT** /me/device-tokens | Zarejestruj token push (FCM) urządzenia
 [**requestPhoneVerification**](MeApi.md#requestphoneverification) | **POST** /me/phone/verification | Wyślij kod SMS na numer telefonu
+[**unregisterDeviceToken**](MeApi.md#unregisterdevicetoken) | **DELETE** /me/device-tokens/{token} | Wyrejestruj token push (FCM) urządzenia
 [**upsertMe**](MeApi.md#upsertme) | **PUT** /me | Utwórz lub zaktualizuj mój profil
 
 
@@ -210,6 +211,48 @@ Name | Type | Description  | Notes
 ### HTTP request headers
 
  - **Content-Type**: application/json
+ - **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **unregisterDeviceToken**
+> unregisterDeviceToken(token)
+
+Wyrejestruj token push (FCM) urządzenia
+
+Wywołuj przy wylogowaniu, zanim aplikacja usunie tokeny logowania. Idempotentne: nieznany token albo token innego użytkownika → też 204 (nic się nie zmienia).
+
+### Example
+```dart
+import 'package:podwozka_api/api.dart';
+
+final api = PodwozkaApi().getMeApi();
+final String token = token_example; // String | Token FCM
+
+try {
+    api.unregisterDeviceToken(token);
+} on DioException catch (e) {
+    print('Exception when calling MeApi->unregisterDeviceToken: $e\n');
+}
+```
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **token** | **String**| Token FCM | 
+
+### Return type
+
+void (empty response body)
+
+### Authorization
+
+[HTTPBearer](../README.md#HTTPBearer)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
  - **Accept**: application/json
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

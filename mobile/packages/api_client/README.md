@@ -100,6 +100,7 @@ Class | Method | HTTP request | Description
 [*MeApi*](doc/MeApi.md) | [**getMe**](doc/MeApi.md#getme) | **GET** /me | Mój profil
 [*MeApi*](doc/MeApi.md) | [**registerDeviceToken**](doc/MeApi.md#registerdevicetoken) | **PUT** /me/device-tokens | Zarejestruj token push (FCM) urządzenia
 [*MeApi*](doc/MeApi.md) | [**requestPhoneVerification**](doc/MeApi.md#requestphoneverification) | **POST** /me/phone/verification | Wyślij kod SMS na numer telefonu
+[*MeApi*](doc/MeApi.md) | [**unregisterDeviceToken**](doc/MeApi.md#unregisterdevicetoken) | **DELETE** /me/device-tokens/{token} | Wyrejestruj token push (FCM) urządzenia
 [*MeApi*](doc/MeApi.md) | [**upsertMe**](doc/MeApi.md#upsertme) | **PUT** /me | Utwórz lub zaktualizuj mój profil
 [*PaymentsApi*](doc/PaymentsApi.md) | [**stripeWebhook**](doc/PaymentsApi.md#stripewebhook) | **POST** /payments/stripe/webhook | Webhook Stripe (bez autoryzacji JWT, weryfikacja podpisu)
 [*PlacesApi*](doc/PlacesApi.md) | [**autocompletePlaces**](doc/PlacesApi.md#autocompleteplaces) | **GET** /places/autocomplete | Podpowiedzi adresów

@@ -1,5 +1,7 @@
+import sys
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -90,6 +92,24 @@ async def test_ride_events_push_to_closed_apps(
         )
     # Exactly one push per event: the failed second accept did not queue anything.
     assert task_queue.push_titles("passenger-1") == ["Kierowca w drodze", "Kierowca na miejscu"]
+    # `data` tells the app where to go when the notification is tapped.
+    data = {(uid, title): d for uid, title, _, d in task_queue.pushes}
+    assert data[("d1", "Nowe zlecenie")] == {
+        "type": "offer.new",
+        "offer_id": offer["id"],
+        "ride_id": ride["id"],
+    }
+    assert data[("passenger-1", "Kierowca w drodze")] == {
+        "type": "ride.driver_assigned",
+        "ride_id": ride["id"],
+    }
+    assert data[("passenger-1", "Kierowca na miejscu")] == {
+        "type": "ride.status",
+        "ride_id": ride["id"],
+        "status": "arrived",
+    }
+    # FCM accepts only string values in `data`.
+    assert all(type(v) is str for _, _, _, d in task_queue.pushes for v in d.values())
 
 
 @pytest.mark.usefixtures("seeded")
@@ -231,6 +251,66 @@ def test_sender_selection_without_credentials(monkeypatch: pytest.MonkeyPatch) -
     assert isinstance(push.get_push_sender(), LoggingPushSender)  # missing file: only logged
     get_push_sender.cache_clear()
     assert LoggingPushSender().send(["t"], "T", "B", {}) == []
+
+
+def test_fcm_sender_initialises_the_firebase_sdk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real constructor path, with a fake `firebase_admin` package (no key, no network)."""
+    calls: list[tuple[str, Any]] = []
+    messaging = FakeMessaging()
+
+    def certificate(path: str) -> str:
+        calls.append(("certificate", path))
+        return f"cert:{path}"
+
+    def initialize_app(cred: str, name: str) -> str:
+        calls.append(("initialize_app", (cred, name)))
+        return "firebase-app"
+
+    credentials_module = ModuleType("firebase_admin.credentials")
+    credentials_module.Certificate = certificate  # type: ignore[attr-defined]
+    firebase_admin = ModuleType("firebase_admin")
+    firebase_admin.initialize_app = initialize_app  # type: ignore[attr-defined]
+    firebase_admin.credentials = credentials_module  # type: ignore[attr-defined]
+    firebase_admin.messaging = messaging  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "firebase_admin", firebase_admin)
+    monkeypatch.setitem(sys.modules, "firebase_admin.credentials", credentials_module)
+    monkeypatch.setitem(sys.modules, "firebase_admin.messaging", messaging)  # type: ignore[arg-type]
+
+    key = tmp_path / "firebase-service-account.json"
+    key.write_text("{}")
+    monkeypatch.setattr(get_settings(), "firebase_credentials_file", str(key))
+    get_push_sender.cache_clear()
+    try:
+        sender = get_push_sender()
+    finally:
+        get_push_sender.cache_clear()
+
+    assert isinstance(sender, FcmPushSender)
+    assert calls == [
+        ("certificate", str(key)),
+        ("initialize_app", (f"cert:{key}", "podwozka-push")),
+    ]
+    assert sender.send(["ok"], "Nowe zlecenie", "Odbiór", {}) == []
+    assert messaging.sent[0].tokens == ["ok"]
+
+
+async def test_device_token_unregistration(client: AsyncClient, make_token: TokenFactory) -> None:
+    alice, bob = auth(make_token(sub="alice")), auth(make_token(sub="bob"))
+    body = {"token": TOKEN, "platform": "android", "app": "passenger"}
+    await client.put("/me/device-tokens", headers=alice, json=body)
+
+    # Someone else's token is not removed (and the answer does not reveal that it exists).
+    assert (await client.delete(f"/me/device-tokens/{TOKEN}", headers=bob)).status_code == 204
+    assert await tokens_in_db() == [(TOKEN, "alice", "passenger")]
+
+    assert (await client.delete(f"/me/device-tokens/{TOKEN}", headers=alice)).status_code == 204
+    assert await tokens_in_db() == []
+    # Idempotent: a repeated logout is fine.
+    assert (await client.delete(f"/me/device-tokens/{TOKEN}", headers=alice)).status_code == 204
+    assert (await client.delete("/me/device-tokens/short", headers=alice)).status_code == 422
+    assert (await client.delete(f"/me/device-tokens/{TOKEN}")).status_code == 401
 
 
 @pytest.mark.usefixtures("seeded")

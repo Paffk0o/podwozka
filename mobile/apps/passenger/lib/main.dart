@@ -9,7 +9,10 @@ Future<void> main() async {
   await initPodwozkaFormatting();
   runApp(
     ProviderScope(
-      overrides: [appConfigProvider.overrideWithValue(AppConfig.passenger())],
+      overrides: [
+        appConfigProvider.overrideWithValue(AppConfig.passenger()),
+        pushMessagingProvider.overrideWithValue(const FirebasePushMessaging()),
+      ],
       child: const PassengerApp(),
     ),
   );

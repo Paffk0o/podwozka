@@ -20,6 +20,8 @@ export 'src/map/polyline.dart';
 export 'src/profile/profile_screen.dart';
 export 'src/profile/profile_validation.dart';
 export 'src/providers.dart';
+export 'src/push/push_messaging.dart';
+export 'src/push/push_service.dart';
 export 'src/ui/auth_router.dart';
 export 'src/ui/login_screen.dart';
 export 'src/ui/theme.dart';

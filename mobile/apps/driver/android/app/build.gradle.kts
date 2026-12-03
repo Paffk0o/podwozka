@@ -6,6 +6,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push (FCM): `google-services.json` from the Firebase console (never committed; README,
+// „Powiadomienia push”). Without the file the app builds and runs, just without push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Release signing: `android/key.properties` (storeFile, storePassword, keyAlias, keyPassword;
 // git-ignored) or env ANDROID_KEYSTORE_FILE / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS /
 // ANDROID_KEY_PASSWORD (CI). Without them the release build is signed with the debug key.
@@ -37,8 +43,9 @@ android {
 
     defaultConfig {
         manifestPlaceholders["appAuthRedirectScheme"] = "pl.podwozka.driver"
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "pl.podwozka.podwozka_driver"
+        // Registered in Firebase (google-services.json) under this id. The Kotlin namespace
+        // above stays as generated.
+        applicationId = "pl.podwozka.driver"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

@@ -24,9 +24,11 @@ x-backend: &backend
     AZURE_STORAGE_PUBLIC_URL: http://localhost:10000/devstoreaccount1
     GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
     NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-Podwozka-backend/1.0}
-    # Push (FCM): put the Firebase service-account JSON in ./secrets/ (git-ignored) and set
-    # FIREBASE_CREDENTIALS_FILE=/run/secrets/firebase-service-account.json in .env.
-    FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE:-}
+    # Push (FCM) is sent only by the worker, which mounts ./secrets (git-ignored) read-only.
+    # With secrets/firebase-service-account.json present pushes go to FCM; without the file
+    # the worker logs a warning once and only logs pushes. FIREBASE_CREDENTIALS_FILE= (empty)
+    # in .env switches FCM off explicitly.
+    FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE-/run/secrets/firebase-service-account.json}
     # Stripe (test mode). Card/BLIK need all three; without them only cash is offered.
     # STRIPE_WEBHOOK_SECRET locally: `docker compose run --rm stripe-cli listen --print-secret`.
     STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}

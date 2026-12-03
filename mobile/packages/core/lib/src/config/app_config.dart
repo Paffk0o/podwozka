@@ -55,6 +55,9 @@ class AppConfig {
   /// Only for local development against http://localhost (Android AppAuth refuses http otherwise).
   final bool allowInsecureHttp;
 
+  /// `app` of the push device token (`passenger`, `driver`, `admin`) — from the client id.
+  String get deviceTokenApp => clientId.split('-').first;
+
   String get redirectUrl => '$redirectScheme:/oauthredirect';
   String get postLogoutRedirectUrl => '$redirectScheme:/logout';
 

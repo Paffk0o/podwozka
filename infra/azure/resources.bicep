@@ -35,6 +35,8 @@ param stripePublishableKey string
 param stripeSecretKey string
 @secure()
 param stripeWebhookSecret string
+@secure()
+param firebaseCredentialsJsonBase64 string
 
 var token = uniqueString(subscription().id, resourceGroup().id)
 var placeholderImage = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
@@ -313,6 +315,27 @@ var stripeEnv = concat(
   empty(stripeSecretKey) ? [] : [{ name: 'STRIPE_SECRET_KEY', secretRef: 'stripe-secret-key' }],
   empty(stripeWebhookSecret) ? [] : [{ name: 'STRIPE_WEBHOOK_SECRET', secretRef: 'stripe-webhook-secret' }]
 )
+// Push (FCM) is sent only by the worker (Celery task `push.send`; the API just queues it).
+// The service-account JSON becomes an ACA secret mounted as a file (secret volume); without
+// it nothing is mounted and the worker only logs pushes.
+var firebaseEnabled = !empty(firebaseCredentialsJsonBase64)
+var firebaseMountPath = '/mnt/firebase'
+var firebaseSecrets = firebaseEnabled
+  ? [{ name: 'firebase-credentials', value: base64ToString(firebaseCredentialsJsonBase64) }]
+  : []
+var firebaseEnv = firebaseEnabled
+  ? [{ name: 'FIREBASE_CREDENTIALS_FILE', value: '${firebaseMountPath}/firebase-service-account.json' }]
+  : []
+var firebaseVolumes = firebaseEnabled
+  ? [
+      {
+        name: 'firebase'
+        storageType: 'Secret'
+        secrets: [{ secretRef: 'firebase-credentials', path: 'firebase-service-account.json' }]
+      }
+    ]
+  : []
+var firebaseVolumeMounts = firebaseEnabled ? [{ volumeName: 'firebase', mountPath: firebaseMountPath }] : []
 var backendEnv = [
   { name: 'ENVIRONMENT', value: 'staging' }
   { name: 'DATABASE_URL', secretRef: 'database-url' }
@@ -520,7 +543,7 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
     environmentId: environment.id
     configuration: {
       registries: registries
-      secrets: concat(backendSecrets, stripeSecrets)
+      secrets: concat(backendSecrets, stripeSecrets, firebaseSecrets)
     }
     template: {
       containers: [
@@ -538,9 +561,11 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             '--schedule=/tmp/celerybeat-schedule'
           ]
           resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: concat(backendEnv, stripeEnv)
+          env: concat(backendEnv, stripeEnv, firebaseEnv)
+          volumeMounts: firebaseVolumeMounts
         }
       ]
+      volumes: firebaseVolumes
       scale: { minReplicas: 1, maxReplicas: 1 }
     }
   }
