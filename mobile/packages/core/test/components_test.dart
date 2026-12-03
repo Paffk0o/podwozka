@@ -193,7 +193,7 @@ void main() {
     Color colorOf(int star) => tester
         .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.star_rounded).at(star - 1))
         .color!;
-    final tokens = PodwozkaTokens.light;
+    const tokens = PodwozkaTokens.light;
     expect(colorOf(2), tokens.star);
     expect(colorOf(3), podwozkaLightScheme.outline);
     await tester.tap(find.byTooltip('4/5'));
@@ -352,7 +352,11 @@ void main() {
       );
       expect(find.text('STOPKA'), findsOneWidget);
       expect(find.text('Wiersz 0'), findsOneWidget);
-      expect(find.text('Wiersz 29'), findsNothing, reason: 'tall content scrolls inside the sheet');
+      expect(
+        tester.getTopLeft(find.text('Wiersz 29', skipOffstage: false)).dy,
+        greaterThan(600),
+        reason: 'tall content scrolls inside the sheet',
+      );
       final height = tester.getSize(find.byType(PodwozkaSheet)).height;
       expect(height, lessThanOrEqualTo(600 * 0.7 + 0.01));
     });
