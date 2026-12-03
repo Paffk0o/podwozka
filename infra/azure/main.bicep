@@ -72,6 +72,11 @@ param stripeSecretKey string = ''
 @secure()
 param stripeWebhookSecret string = ''
 
+// Push (FCM), optional: the Firebase service-account JSON, base64-encoded (azd env
+// FIREBASE_CREDENTIALS_JSON_BASE64). Empty = the worker only logs pushes.
+@secure()
+param firebaseCredentialsJsonBase64 string = ''
+
 var tags = { 'azd-env-name': environmentName, project: 'podwozka' }
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -105,6 +110,7 @@ module resources 'resources.bicep' = {
     stripePublishableKey: stripePublishableKey
     stripeSecretKey: stripeSecretKey
     stripeWebhookSecret: stripeWebhookSecret
+    firebaseCredentialsJsonBase64: firebaseCredentialsJsonBase64
   }
 }
 

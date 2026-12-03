@@ -13,6 +13,7 @@
     "stripePublishableKey": { "value": "${STRIPE_PUBLISHABLE_KEY=}" },
     "stripeSecretKey": { "value": "${STRIPE_SECRET_KEY=}" },
     "stripeWebhookSecret": { "value": "${STRIPE_WEBHOOK_SECRET=}" },
+    "firebaseCredentialsJsonBase64": { "value": "${FIREBASE_CREDENTIALS_JSON_BASE64=}" },
     "postgresExists": { "value": "${SERVICE_POSTGRES_RESOURCE_EXISTS=false}" },
     "adminExists": { "value": "${SERVICE_ADMIN_RESOURCE_EXISTS=false}" }
   }

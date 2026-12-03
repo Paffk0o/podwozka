@@ -9,6 +9,7 @@ import 'features/board/board_screen.dart';
 import 'features/earnings/earnings_screen.dart';
 import 'features/history/history_screen.dart';
 import 'features/work/ui/work_screen.dart';
+import 'push_navigation.dart';
 
 /// Approved driver with the `driver` role in the token → work mode; everyone else → application.
 class HomeScreen extends ConsumerWidget {
@@ -26,24 +27,18 @@ class HomeScreen extends ConsumerWidget {
 }
 
 /// Work mode: Praca (online, offers, ride) · Giełda · Zarobki · Historia.
-class WorkScreen extends ConsumerStatefulWidget {
+class WorkScreen extends ConsumerWidget {
   const WorkScreen({super.key});
-
-  @override
-  ConsumerState<WorkScreen> createState() => _WorkScreenState();
-}
-
-class _WorkScreenState extends ConsumerState<WorkScreen> {
-  int _tab = 0;
 
   static const _titles = ['Podwózka Kierowca', 'Giełda rezerwacji', 'Zarobki', 'Historia kursów'];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tab = ref.watch(workTabProvider);
     final connection = ref.watch(wsConnectionStateProvider).value;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_titles[_tab]),
+        title: Text(_titles[tab]),
         bottom: connection == WsConnectionState.waitingToReconnect
             ? const PreferredSize(
                 preferredSize: Size.fromHeight(24),
@@ -63,17 +58,17 @@ class _WorkScreenState extends ConsumerState<WorkScreen> {
       ),
       // The work tab stays alive (map, offer countdown) while other tabs are open.
       body: IndexedStack(
-        index: _tab,
+        index: tab,
         children: [
           const WorkPanelScreen(),
-          if (_tab == 1) const BoardScreen() else const SizedBox.shrink(),
-          if (_tab == 2) const EarningsScreen() else const SizedBox.shrink(),
-          if (_tab == 3) const DriverHistoryScreen() else const SizedBox.shrink(),
+          if (tab == WorkTabs.board) const BoardScreen() else const SizedBox.shrink(),
+          if (tab == WorkTabs.earnings) const EarningsScreen() else const SizedBox.shrink(),
+          if (tab == WorkTabs.history) const DriverHistoryScreen() else const SizedBox.shrink(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        selectedIndex: tab,
+        onDestinationSelected: ref.read(workTabProvider.notifier).select,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.local_taxi), label: 'Praca'),
           NavigationDestination(icon: Icon(Icons.event_note), label: 'Giełda'),

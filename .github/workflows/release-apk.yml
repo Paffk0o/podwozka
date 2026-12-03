@@ -61,6 +61,8 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      # Firebase config of both apps (push FCM): base64 of secrets/google-services.json.
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -73,11 +75,11 @@ jobs:
         run: |
           missing=""
           for v in API_BASE_URL OIDC_ISSUER ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD \
-                   ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+                   ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD GOOGLE_SERVICES_JSON_BASE64; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Brak konfiguracji:$missing (zmienne STAGING_API_URL / STAGING_OIDC_ISSUER, sekrety ANDROID_*) - README, Pobranie APK."
+            echo "::error::Brak konfiguracji:$missing (zmienne STAGING_API_URL / STAGING_OIDC_ISSUER, sekrety ANDROID_* i GOOGLE_SERVICES_JSON_BASE64) - README, Pobranie APK."
             exit 1
           fi
 
@@ -101,6 +103,24 @@ jobs:
           keystore="$RUNNER_TEMP/release.jks"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
           echo "ANDROID_KEYSTORE_FILE=$keystore" >> "$GITHUB_ENV"
+
+      # Without the file Gradle would quietly build APKs without push — fail loudly instead.
+      - name: Firebase config (google-services.json)
+        run: |
+          json="$RUNNER_TEMP/google-services.json"
+          if ! echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > "$json" 2>/dev/null \
+             || ! python3 - "$json" 2>/dev/null <<'PY'
+          import json, sys
+          clients = json.load(open(sys.argv[1]))["client"]
+          ids = {c["client_info"]["android_client_info"]["package_name"] for c in clients}
+          sys.exit(0 if {"pl.podwozka.passenger", "pl.podwozka.driver"} <= ids else 1)
+          PY
+          then
+            echo "::error::Sekret GOOGLE_SERVICES_JSON_BASE64 nie zawiera poprawnego google-services.json z aplikacjami pl.podwozka.passenger i pl.podwozka.driver (base64 -w0 secrets/google-services.json) - README, Powiadomienia push."
+            exit 1
+          fi
+          cp "$json" mobile/apps/passenger/android/app/google-services.json
+          cp "$json" mobile/apps/driver/android/app/google-services.json
 
       - run: cd mobile && flutter pub get
 

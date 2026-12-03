@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers.dart';
+import '../push/push_service.dart';
 import 'auth_service.dart';
 import 'auth_tokens.dart';
 
@@ -26,5 +27,9 @@ class AuthController extends AsyncNotifier<AuthTokens?> {
     }
   }
 
-  Future<void> logout() => ref.read(authServiceProvider).logout();
+  /// Unregisters the push token first — the API call still needs the access token.
+  Future<void> logout() async {
+    await ref.read(pushServiceProvider).stop();
+    await ref.read(authServiceProvider).logout();
+  }
 }

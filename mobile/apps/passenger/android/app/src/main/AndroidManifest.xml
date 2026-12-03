@@ -4,6 +4,8 @@
     <!-- Position on the map and as the pickup (only while the app is open). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Push (FCM): Android 13+ asks for it after login ("Kierowca w drodze", "na miejscu"). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Podwózka"
         android:name="${applicationName}"
