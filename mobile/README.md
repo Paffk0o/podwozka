@@ -103,6 +103,17 @@ Odrzucone: **`oidc`** 5.x (bdaya-dev) — pełny menedżer sesji z własnym maga
 
 Obraz: `apps/admin_web/Dockerfile` (kontekst `mobile/`, bo workspace): build z oficjalnego archiwum Fluttera 3.47.1 (suma SHA-256 sprawdzana; obrazów Dockera z 3.47.1 nie ma), `flutter build web --release --no-web-resources-cdn` (CanvasKit z naszego serwera, nie z gstatic), potem `nginxinc/nginx-unprivileged:1.30.1-alpine` (bez roota, port 8080): fallback SPA na `index.html`, brak cache dla `index.html`/`config.json`/bootstrapu, cache 1 h dla assetów, nagłówki bezpieczeństwa i CSP (`connect-src` tylko API i Keycloak z env).
 
+## Motyw / design system z Figmy
+
+Źródło: plik Figma „Podwozka - UI”, strona „Styles” (ramka „Foundations” — kolory jasne i ciemne, typografia, odstępy, zaokrąglenia; sekcja „Komponenty”). Wdrożenie jest w `packages/core/lib/src/ui/` i obejmuje tylko wygląd:
+
+- `theme.dart` — `podwozkaTheme(Brightness, {compact})` (Material 3): `ColorScheme` jasny/ciemny z zmiennych `color/*` (pola, których Figma nie definiuje — `surfaceContainerLowest`, `surfaceDim`, `surfaceBright`, `inversePrimary` — wyprowadzone w tej samej rodzinie), `TextTheme` z `Headline/Title/Body/Label`, motywy komponentów (przyciski Filled/Elevated/Outlined/Text, `InputDecorationTheme`, karty, chipy, AppBar, NavigationBar/Rail, SnackBar, dialog, bottom sheet). `compact: true` = przyciski „desktopowe” panelu admina.
+- `tokens.dart` — stałe `Space.*` (`space/*`: 4, 8, 12, 16, 24, 32, 48), `Radii.*` (`radius/*`: 8, 12, 16, 28, 999) oraz `ThemeExtension` `PodwozkaTokens` (`context.tokens`): kolory mapy (`map/*`), `star`, `success`, style `Display/Countdown` i `Display/Price`.
+- Aplikacje (`passenger`, `driver`, `admin_web`) używają `theme`/`darkTheme` (`themeMode` domyślnie systemowy); ekrany sięgają po kolory z `Theme.of(context).colorScheme` i `context.tokens`, nie po stałych.
+- Font: **Atkinson Hyperlegible Next** (licencja SIL OFL 1.1, `packages/core/assets/fonts/`, plik zmiennej czcionki z `google/fonts` + `OFL.txt`). Dołączony jako asset zamiast `google_fonts`, żeby aplikacja nie pobierała fontu z sieci w czasie działania; nowych zależności pub nie ma.
+
+Jak zaktualizować: w Figmie pobierz zmienne (`get_variable_defs` ramki „Foundations” i „Colors Dark”), przepisz wartości do `podwozkaLightScheme`/`podwozkaDarkScheme`, `_textTheme`, `tokens.dart`, popraw `test/theme_test.dart` i uruchom testy aplikacji (większa czcionka przesuwa układ — asercje na przyciskach poza ekranem wymagają `ensureVisible`/`scrollUntilVisible`).
+
 ## Testy i analiza
 
 ```bash

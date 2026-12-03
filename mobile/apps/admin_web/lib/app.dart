@@ -4,13 +4,8 @@ import 'package:podwozka_core/podwozka_core.dart';
 
 import 'router.dart';
 
-/// The apps' theme with desktop-sized buttons (the phone theme stretches FilledButton to
-/// the full width).
-ThemeData adminTheme(Brightness brightness) => podwozkaTheme(brightness).copyWith(
-  filledButtonTheme: FilledButtonThemeData(
-    style: FilledButton.styleFrom(minimumSize: const Size(64, 44)),
-  ),
-);
+/// Desktop-sized buttons (the phone theme stretches FilledButton to the full width).
+ThemeData adminTheme(Brightness brightness) => podwozkaTheme(brightness, compact: true);
 
 /// Riverpod 3 retries failed providers automatically; the panel shows the error with
 /// „Spróbuj ponownie” instead (no silent retries of 403/409 etc.).

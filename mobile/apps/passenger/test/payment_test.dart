@@ -466,6 +466,8 @@ void main() {
     }
 
     Future<void> orderWithCard(WidgetTester tester) async {
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Karta'));
+      await tester.pump();
       await tester.tap(find.widgetWithText(ChoiceChip, 'Karta'));
       await tester.pump();
       await tester.tap(find.text('Zamów przejazd'));

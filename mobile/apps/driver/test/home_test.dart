@@ -89,6 +89,12 @@ void main() {
     await pumpHome(tester, roles: ['passenger'], status: DriverStatus.approved);
 
     expect(find.text('Wniosek kierowcy'), findsOneWidget);
+    // The Figma typography is larger — the button can be below the fold of the list.
+    await tester.scrollUntilVisible(
+      find.text('Sprawdź status'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Sprawdź status'), findsOneWidget);
   });
 
