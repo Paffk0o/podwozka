@@ -31,5 +31,5 @@ def board_channel(region_id: object) -> str:
 async def publish(channel: str, message: dict[str, Any]) -> None:
     try:
         await get_redis().publish(channel, json.dumps(message, default=str))
-    except Exception:  # pragma: no cover - Redis down must not break the request
+    except Exception:  # Redis down must not break the request
         log.exception("publish to %s failed", channel)
