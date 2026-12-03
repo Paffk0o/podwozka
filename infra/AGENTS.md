@@ -16,10 +16,12 @@ Przeczytaj najpierw `/AGENTS.md`. Twój obszar: `infra/`, `.github/`, `docker-co
 
 ## CI/CD (GitHub Actions)
 
-- `backend.yml`: ruff, mypy, pytest z usługami Postgres+PostGIS i Redis, pokrycie XML.
-- `ci.yml` (job Mobile): format, analyze, test z pokryciem (lcov) dla pakietów i aplikacji (także `admin_web` + `flutter build web`); job Infra: testy skryptów Keycloaka, realm stagingu, `az bicep build`.
-- `contract.yml`: eksport OpenAPI + porównanie z commitem (rozjazd = błąd).
-- `sonar.yml`: analiza SonarQube Cloud (Python + Dart), Quality Gate jako wymagany status.
+- `ci.yml` — jeden workflow (PR i push na `main`), joby będące wymaganymi statusami:
+  - Backend: ruff, mypy, pytest z usługami Postgres+PostGIS i Redis, pokrycie XML;
+  - Kontrakt API: eksport OpenAPI + porównanie z commitem i z klientem Dart (rozjazd = błąd);
+  - Mobile: format, analyze, test z pokryciem (lcov) dla pakietów i aplikacji (także `admin_web` + `flutter build web`);
+  - Infra: testy skryptów Keycloaka, realm stagingu, `az bicep build`;
+  - SonarQube Cloud: analiza (Python + Dart), Quality Gate jako wymagany status.
 - `deploy.yml`: po zielonym CI na `main` → OIDC (tożsamość `id-podwozka-github`) → `azd deploy` + ACA Job z migracjami. Infrastruktura: `azure.yaml` + `infra/azure/` (Bicep), opis w README („Staging na Azure”). Po zmianie `realm-podwozka.json` uruchom `python infra/keycloak/make_staging_realm.py`.
 - `release-apk.yml`: po zielonym „Deploy staging” (i ręcznie) buduje podpisane APK pasażera i kierowcy na staging i publikuje GitHub pre-release (`gh release create`, `contents: write`). Adresy z `vars.STAGING_API_URL` / `vars.STAGING_OIDC_ISSUER`, podpis z sekretów `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (keystore nigdy w repo; `signingConfigs` w `android/app/build.gradle.kts` obu aplikacji, bez danych podpis debug). Setup: README, „Pobranie APK”.
 - Do zrobienia: Fastlane → Firebase App Distribution / TestFlight.
