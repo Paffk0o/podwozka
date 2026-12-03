@@ -277,6 +277,51 @@
         ]
       }
     },
+    "/me/device-tokens/{token}": {
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Wyrejestruj token push (FCM) urządzenia",
+        "description": "Wywołuj przy wylogowaniu, zanim aplikacja usunie tokeny logowania. Idempotentne: nieznany token albo token innego użytkownika → też 204 (nic się nie zmienia).",
+        "operationId": "unregister_device_token",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 4096,
+              "description": "Token FCM",
+              "title": "Token"
+            },
+            "description": "Token FCM"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/regions": {
       "get": {
         "tags": [

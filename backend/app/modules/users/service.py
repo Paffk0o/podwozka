@@ -79,6 +79,14 @@ async def register_device_token(
     await session.commit()
 
 
+async def unregister_device_token(session: AsyncSession, principal: Principal, token: str) -> None:
+    """Removes only the caller's own token; someone else's token stays untouched."""
+    await session.execute(
+        delete(DeviceToken).where(DeviceToken.token == token, DeviceToken.user_id == principal.sub)
+    )
+    await session.commit()
+
+
 async def device_tokens(session: AsyncSession, user_id: str) -> list[str]:
     result = await session.execute(select(DeviceToken.token).where(DeviceToken.user_id == user_id))
     return list(result.scalars())

@@ -37,7 +37,7 @@ class LoggingPushSender:
 
 class FcmPushSender:
     def __init__(self, credentials_file: str, messaging: Any = None) -> None:
-        if messaging is None:  # pragma: no cover - real Firebase SDK
+        if messaging is None:  # the real SDK (tests swap in a fake `firebase_admin` module)
             import firebase_admin
             from firebase_admin import credentials
             from firebase_admin import messaging as fcm
