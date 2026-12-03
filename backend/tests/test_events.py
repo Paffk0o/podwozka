@@ -15,8 +15,6 @@ async def test_publish_swallows_redis_failure_and_logs(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setattr(events, "get_redis", lambda: BrokenRedis())
-    # alembic's fileConfig (run by the migration fixture) disables pre-existing loggers
-    monkeypatch.setattr(events.log, "disabled", False)
 
     await events.publish("ride:1", {"type": "x"})  # must not raise
 

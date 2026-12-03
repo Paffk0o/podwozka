@@ -15,7 +15,6 @@ from app.modules.dispatch.queue import CeleryQueue
 from app.modules.notifications import push
 from app.modules.notifications.push import FcmPushSender, LoggingPushSender, get_push_sender
 from app.modules.rides import reservations
-from app.modules.rides import service as rides_service
 from app.modules.rides.models import Ride
 from app.modules.users.models import DeviceToken
 from tests.conftest import KRAKOW, WIELICZKA, TokenFactory, auth
@@ -325,8 +324,6 @@ async def test_broker_outage_does_not_fail_the_request(
         raise ConnectionError("broker down")
 
     monkeypatch.setattr(task_queue, "send_push", broken_send_push)
-    # alembic's fileConfig (run by the migration fixture) disables pre-existing loggers
-    monkeypatch.setattr(rides_service.log, "disabled", False)
     await make_driver("d1")
 
     ride = await order_now(client, passenger_headers)  # the push to d1 cannot be queued
