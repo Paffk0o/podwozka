@@ -16,6 +16,53 @@ Nie było danych o terminie, więc przyjmuję:
 
 ---
 
+## 0a. Status realizacji (stan na 3.12.2026)
+
+Poniższy dokument to oryginalny zarys z października. Oryginalne założenia zostały w treści; ta sekcja i znaczniki **[Status: …]** w kolejnych sekcjach pokazują, co zrealizowano, co zmieniono świadomie i czego nie zrobiono. Chronologia pracy: [`docs/etapy/postep.md`](etapy/postep.md), proces pracy z AI: [`docs/ai-log.md`](ai-log.md), uruchomienie i staging: [`README.md`](../README.md).
+
+**Zespół i wykonanie:** zamiast trzech osób projekt wykonuje jedna osoba (właściciel) z agentami AI (po jednym na obszar Backend / Mobile / DevOps, zasady w `AGENTS.md`). Podział na obszary z §9 zachowano jako podział odpowiedzialności agentów; Apple Developer, Mac z Xcode i TestFlight nie były dostępne — aplikacje są tylko na Androida.
+
+### Status zakresu MVP (§8.1)
+
+| Pozycja zakresu | Status | Uwagi |
+|---|---|---|
+| Logowanie pasażera i kierowcy (Keycloak, PKCE) | Zrobione | `flutter_appauth`, realm jako kod, role, odświeżanie tokenu; backend weryfikuje JWT (JWKS, `iss`, `aud`, `azp`) |
+| Weryfikacja telefonu SMS | Nie zrobione | endpointy są stubami (501), bez SMSAPI; zamówienie nie wymaga weryfikacji (flaga `REQUIRE_VERIFIED_PHONE` wyłączona); telefon zapisywany w profilu (E.164) |
+| Usunięcie konta (`DELETE /me`) | Nie zrobione | stub 501; wymóg App Store nieistotny bez iOS |
+| Logowanie admina przez Entra ID | Nie zrobione (rozszerzenie) | admin loguje się kontem Keycloaka z rolą `admin` (PKCE); brokering Entra ID opisany w §5.3 jako rozszerzenie (pkt 8 etapu 3, opcjonalny) |
+| 2 regiony z różnymi cennikami | Zrobione | Wieliczka i Niepołomice, `ST_Contains`, wersjonowane cenniki, mnożnik nocny |
+| Wycena „z góry”, kurs teraz i na później, giełda rezerwacji | Zrobione | wycena 5 min, rezerwacje 30 min–14 dni, giełda, przypomnienie T−60, dyspozycja T−30 |
+| Dyspozycja z limitem czasu, śledzenie na żywo, statusy, anulowanie | Zrobione | Redis GEO, oferta 20 s (Celery), WebSocket + pub/sub, maszyna stanów z audytem |
+| Płatności testowe: karta, BLIK, gotówka | Zrobione | Stripe (tryb testowy), webhook jako jedyne źródło stanu, `scripts/demo_payments.py` ✔ lokalnie i na stagingu |
+| Apple Pay / Google Pay | Nie zrobione | pierwsza pozycja w kolejności cięcia zakresu (§9) |
+| Oceny, historia kursów, zarobki kierowcy | Zrobione | oceny obustronne, `driver_ledger`, `GET /earnings` (gotówka vs prowizja) |
+| Panel admina: wnioski z dokumentami | Zrobione | Flutter Web w ACA (`ca-admin`), podgląd dokumentu przez SAS, zatwierdź / odrzuć / zawieś / przywróć |
+| Panel admina: regiony (import GeoJSON) i cenniki | Częściowo | gminy i cenniki tylko do odczytu w panelu; CRUD regionów i cenników istnieje w API (admin), bez UI i importu GeoJSON |
+| Push dla kluczowych zdarzeń | W toku | backend gotowy (FCM / logujący fallback, kolejka Celery), brak rejestracji tokenów w aplikacjach — pkt 6 etapu 3 |
+| Sentry (aplikacje i backend) | Częściowo | backend: `sentry-sdk` inicjowany, gdy ustawiono `SENTRY_DSN`; w aplikacjach brak |
+| CI/CD z Quality Gate, staging na ACA | Zrobione | `ci.yml` (backend, kontrakt, mobile, infra, Sonar), `deploy.yml` przez OIDC, Quality Gate wymagany w rulesecie `main` |
+| APK dystrybucyjne | Zrobione (inaczej) | GitHub Releases (pre-release po deployu) zamiast Firebase App Distribution |
+| Build iOS / TestFlight | Nie zrobione | brak konta Apple i Maca; kolejność cięcia z §9 |
+| Fastlane | Nie zrobione | zastąpione workflow `release-apk.yml` (`gh release create`) |
+
+### Świadome odstępstwa od zarysu
+
+| Odstępstwo | Dlaczego | Plan / konsekwencje |
+|---|---|---|
+| **PostgreSQL + PostGIS jako kontener w ACA** zamiast Flexible Server (§3.1 #11, §3.7) | Azure for Students zwraca `SkuNotAvailable` dla Burstable B1ms we wszystkich dopuszczonych regionach; w germanywestcentral tworzenie PG Flexible jest zablokowane | tryb `POSTGRES_MODE=flexible` w Bicepie i instrukcja `pg_dump`/`pg_restore` w README; brak zarządzanych kopii i HA, dane na Azure Files; produkcja — Flexible Server |
+| **Region francecentral** (zamiast swedencentral / germanywestcentral) | swedencentral: `MaxNumberOfEnvironmentsInSubExceeded` (brak pojemności ACA), germanywestcentral: zablokowany PG Flexible; polityka subskrypcji dopuszcza kilka regionów UE | cały staging w jednym regionie |
+| **Mapy: flutter_map + OSM** zamiast google_maps_flutter (§3.1 #5) | brak klucza i konta rozliczeniowego Google; decyzja właściciela 18.11.2026 | adres kafelków zmienia `--dart-define=MAP_TILE_URL` |
+| **Stripe bez opłat za anulowanie** | uproszczenie MVP | BLIK: pełny zwrot przy anulowaniu; karta: zwolnienie blokady; brak „kary” za późne anulowanie |
+| **Nawigacja kierowcy przez przekazanie trasy** (§3.1 #8) | zgodnie z zarysem | `url_launcher` → Google Maps / Waze |
+| **APK przez GitHub Releases** zamiast Firebase App Distribution / TestFlight | brak Firebase i konta Apple na tym etapie | pre-release po każdym deployu na `main` |
+| **Obrazy w Azure Container Registry** zamiast GHCR (§7.3) | pull przez tożsamość zarządzaną (AcrPull), deploy przez `azd` | ACR Basic ≈ 5 USD/mies. |
+| **Panel admina: logowanie Keycloak (bez Entra ID)** | Entra ID wymaga rejestracji aplikacji w tenancie i konfiguracji brokera; pkt 8 etapu 3 jest opcjonalny | opis w §5.3 pozostaje docelową ścieżką |
+| **Wersje bibliotek** | zarys podawał wersje z 10.10.2026 | faktycznie używane wersje są w `AGENTS.md` (m.in. FastAPI 0.162, pytest 9.2) |
+
+Uwaga do §7.3: wdrożenie nie robi smoke testu i automatycznego powrotu do poprzedniej rewizji; migracje działają jako ACA Job (`job-migrate`) w hooku `postdeploy` — błąd joba przerywa deploy.
+
+---
+
 ## 1. Temat i krótki opis
 
 **Podwózka — mobilna platforma przewozów na żądanie dla małych miejscowości i gmin.**
@@ -53,6 +100,8 @@ Podwózka to system typu Uber/Bolt dla gmin, w których duże platformy nie dzia
 | 9 | Dodane **Azure Blob Storage** | Potrzebne do zdjęć dokumentów kierowców (upload bezpośrednio z aplikacji przez krótkotrwały link SAS). |
 | 10 | Active Directory (LDAP) → **rozszerzenie** | W MVP Entra ID przez identity brokering. Federacja LDAP z AD jako drugi etap (wymaga działającego AD). |
 | 11 | Staging na Azure: **PostgreSQL + PostGIS jako kontener w Azure Container Apps** zamiast Flexible Servera (odstępstwo, 2.12.2026) | Subskrypcja Azure for Students zwraca `SkuNotAvailable` dla Burstable B1ms we wszystkich dopuszczonych regionach (francecentral strefy 1–3, switzerlandnorth, swedencentral, denmarkeast), a w germanywestcentral tworzenie PG Flexible jest zablokowane. Konsekwencje: brak zarządzanych kopii zapasowych i aktualizacji, dane na Azure Files, jedna replika. Tryb `POSTGRES_MODE=flexible` w Bicepie zostaje jako gotowe przejście (`pg_dump`/`pg_restore`, opis w README, „Staging na Azure”). Produkcja nadal na Flexible Server. |
+
+**[Status #11: zrealizowane jako odstępstwo, patrz sekcja 0a. Pozostałe zmiany 1–10: zrobione, z wyjątkiem #10 (LDAP) — rozszerzenie niezrobione.]**
 
 Redis zostaje (**8.10**). Jeśli licencja (RSALv2/SSPLv1/AGPLv3) budziłaby wątpliwości przy komercjalizacji, **Valkey 9.1** jest zamiennikiem bez zmian w kodzie.
 
@@ -212,6 +261,8 @@ flowchart LR
     API & WK & PA & DA -.-> SENTRY
 ```
 
+**[Status diagramu: na stagingu baza to kontener PostGIS w ACA (nie Flexible Server); Entra ID, SMSAPI i Sentry w aplikacjach nie są podłączone; FCM — backend gotowy, aplikacje w toku. Aktualny diagram stagingu: [`README.md`](../README.md#architektura).]**
+
 ### 4.3. Przepływ danych — kurs „teraz”
 
 1. **Wycena:** aplikacja wysyła punkty odbioru i celu → API ustala region zapytaniem PostGIS (`ST_Contains(region.area, pickup)`), pobiera dystans i czas z Routes API, liczy cenę wg aktywnego cennika regionu. Zwraca `quote_id` ważne 5 minut (ceny w groszach, liczby całkowite).
@@ -314,8 +365,12 @@ Nieprzejście bramki = czerwony wymagany status = **merge zablokowany**. Z pokry
 5. Android: `flutter build apk` → Fastlane → **Firebase App Distribution**.
 6. iOS (runner macOS): `flutter build ipa` → Fastlane (certyfikaty przez `match`, App Store Connect API key) → **TestFlight**.
 
+**[Status §7.1–7.3: zrobione w zmienionej formie — jeden workflow `ci.yml` (jobs: backend, contract, mobile, infra, sonar), `deploy.yml` (OIDC + `azd deploy`, obrazy w ACR), `release-apk.yml` (APK na GitHub Releases). Brak: Fastlane, Firebase App Distribution, TestFlight, smoke testu i automatycznego rollbacku.]**
+
 ### 7.4. Tag `v*` → produkcja (opcjonalnie w ramach przedmiotu)
 Ten sam obraz co na staging (bez przebudowy) + ręczne zatwierdzenie w GitHub Environments.
+
+**[Status: nie zrobione — jest tylko środowisko staging.]**
 
 ---
 
@@ -332,6 +387,8 @@ Ten sam obraz co na staging (bez przebudowy) + ręczne zatwierdzenie w GitHub En
 - Panel admina: wnioski kierowców z dokumentami, regiony (import GeoJSON), cenniki.
 - Push dla kluczowych zdarzeń; Sentry w aplikacjach i backendzie.
 - CI/CD z Quality Gate, staging na ACA, APK w Firebase App Distribution, build iOS w TestFlight.
+
+**[Status MVP: patrz tabela w sekcji 0a — zrobiona większość rdzenia; niezrobione: SMS, usunięcie konta, Entra ID, Apple/Google Pay, push w aplikacjach (w toku), iOS/TestFlight.]**
 
 ### 8.2. Rozszerzenia
 - Wypłaty kierowcom przez **Stripe Connect** (kierowcy jako konta połączone).
@@ -352,6 +409,8 @@ Ten sam obraz co na staging (bez przebudowy) + ręczne zatwierdzenie w GitHub En
 | **Mobile** | Obie aplikacje + `core` | Pakiet `core` (auth, klient API, WebSocket, mapa, motyw), aplikacja Pasażer (wybór adresu, wycena, zamówienie, śledzenie, Stripe PaymentSheet, oceny), aplikacja Kierowca (lokalizacja w tle, oferty, giełda rezerwacji, statusy kursu, zarobki, upload dokumentów) |
 | **Backend** | API i dane | Modele i migracje, moduły `rides`/`dispatch`/`pricing`/`regions`/`payments`/`drivers`, WebSocket, Celery, adaptery integracji (Stripe, Google, FCM, SMSAPI, Blob), kontrakt OpenAPI, testy |
 | **DevOps** | Infra, CI/CD, tożsamość + panel admina | docker-compose, realm Keycloak jako kod, Entra ID, workflowy GitHub Actions, SonarQube Cloud, Azure (ACA, Postgres, Blob), Fastlane, Sentry, sekrety; **od ok. 6. tygodnia panel admina w Flutter Web** na gotowym `core` |
+
+**[Status §9: faktycznie jedna osoba + agenci AI; podział na Mobile / Backend / DevOps zachowany w `AGENTS.md`.]**
 
 **Dlaczego panel admina u DevOps:** logowanie admina przez Entra ID i tak jest po jego stronie, a po ustawieniu CI/CD i infrastruktury (tyg. 1–5) jego obciążenie spada. Mobile ma najwięcej pracy (dwie aplikacje), więc nie dostaje panelu.
 
