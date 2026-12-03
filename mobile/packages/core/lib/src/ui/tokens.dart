@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 // Design tokens from the Figma file â€žPodwozka - UIâ€ť (page â€žStylesâ€ť, frame â€žFoundationsâ€ť).
 // Update them together with docs in mobile/README.md (â€žMotyw / design system z Figmyâ€ť).
