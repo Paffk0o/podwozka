@@ -233,7 +233,7 @@ async def commit(session: AsyncSession) -> None:
     for user_id, title, body, data in session.info.pop(_PUSH_OUTBOX, []):
         try:
             await get_task_queue().send_push(user_id, title, body, data)
-        except Exception:  # pragma: no cover - a broker outage must not fail the request
+        except Exception:  # a broker outage must not fail the request
             log.exception("could not queue push for %s", user_id)
     for ride_id in session.info.pop(_PAYMENT_FOLLOWUPS, []):
         # Never fails the request: the payments sweeper retries what did not go through.

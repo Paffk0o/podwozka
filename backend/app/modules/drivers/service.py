@@ -285,7 +285,7 @@ ApprovedDriverDep = Annotated[ProfileRow, Depends(_approved_driver)]
 
 async def vehicle_of(session: AsyncSession, user_id: str) -> Vehicle:
     row = await session.get(VehicleRow, user_id)
-    if row is None:  # pragma: no cover - profiles are always created with a vehicle
+    if row is None:  # defensive: profiles are created with a vehicle
         return Vehicle(make="-", model="-", color="-", plate="-", seats=4)
     return Vehicle(
         make=row.make, model=row.model, color=row.color, plate=row.plate, seats=row.seats

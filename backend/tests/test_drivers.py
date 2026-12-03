@@ -359,3 +359,11 @@ async def test_storage_must_be_configured(client: AsyncClient, applicant: dict[s
         json={"type": "driver_photo", "content_type": "image/jpeg", "size_bytes": 10},
     )
     assert response.status_code == 503
+
+
+async def test_vehicle_of_unknown_user_falls_back_to_placeholder() -> None:
+    # Defensive fallback: a profile always has a vehicle, but a missing row must not break
+    # serialisation of a ride (the response schema requires a vehicle).
+    async with get_sessionmaker()() as session:
+        vehicle = await service.vehicle_of(session, "no-such-driver")
+    assert (vehicle.make, vehicle.model, vehicle.plate, vehicle.seats) == ("-", "-", "-", 4)

@@ -15,6 +15,7 @@ from app.modules.dispatch.queue import CeleryQueue
 from app.modules.notifications import push
 from app.modules.notifications.push import FcmPushSender, LoggingPushSender, get_push_sender
 from app.modules.rides import reservations
+from app.modules.rides import service as rides_service
 from app.modules.rides.models import Ride
 from app.modules.users.models import DeviceToken
 from tests.conftest import KRAKOW, WIELICZKA, TokenFactory, auth
@@ -310,3 +311,28 @@ async def test_device_token_unregistration(client: AsyncClient, make_token: Toke
     assert (await client.delete(f"/me/device-tokens/{TOKEN}", headers=alice)).status_code == 204
     assert (await client.delete("/me/device-tokens/short", headers=alice)).status_code == 422
     assert (await client.delete(f"/me/device-tokens/{TOKEN}")).status_code == 401
+
+
+@pytest.mark.usefixtures("seeded")
+async def test_broker_outage_does_not_fail_the_request(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    task_queue: FakeQueue,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def broken_send_push(*args: Any) -> None:
+        raise ConnectionError("broker down")
+
+    monkeypatch.setattr(task_queue, "send_push", broken_send_push)
+    # alembic's fileConfig (run by the migration fixture) disables pre-existing loggers
+    monkeypatch.setattr(rides_service.log, "disabled", False)
+    await make_driver("d1")
+
+    ride = await order_now(client, passenger_headers)  # the push to d1 cannot be queued
+
+    assert task_queue.pushes == []
+    assert "could not queue push for d1" in caplog.text
+    fetched = await client.get(f"/rides/{ride['id']}", headers=passenger_headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["id"] == ride["id"]

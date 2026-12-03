@@ -1,15 +1,71 @@
 # Podwózka
 
-Mobilna platforma przewozów na żądanie dla małych miejscowości i gmin (projekt na przedmiot *Technologie Usługowe i Mobilne*).
+Mobilna platforma przewozów na żądanie dla małych miejscowości i gmin (projekt na przedmiot *Technologie Usługowe i Mobilne*). Pasażer zamawia kurs „teraz” albo z wyprzedzeniem, widzi stałą cenę i dojazd kierowcy na żywo, płaci gotówką, kartą lub BLIK-iem; kierowca przyjmuje zlecenia w osobnej aplikacji; administrator zatwierdza kierowców w panelu webowym. Każda gmina to osobny region z własną strefą (PostGIS) i cennikiem.
 
-- **Mobile:** Flutter 3.47 — aplikacje Pasażer, Kierowca i panel admina (Flutter Web) — katalog `mobile/`
+- **Mobile:** Flutter 3.47 — aplikacje Pasażer i Kierowca (Android) oraz panel admina (Flutter Web) — katalog `mobile/`
 - **Backend:** Python 3.14, FastAPI, SQLAlchemy 2.1, PostgreSQL 18 + PostGIS, Redis, Celery — katalog `backend/`
-- **Tożsamość:** Keycloak 26.8 (OIDC + PKCE), administratorzy przez Microsoft Entra ID — katalog `infra/keycloak/`
-- **DevOps:** Docker Compose, GitHub Actions, SonarQube Cloud, Azure Container Apps — katalogi `infra/` i `.github/`
+- **Tożsamość:** Keycloak 26.8 (OIDC + PKCE) — katalog `infra/keycloak/`; logowanie administratorów przez Microsoft Entra ID jest rozszerzeniem (patrz [`docs/zarys-projektu.md`](docs/zarys-projektu.md))
+- **DevOps:** Docker Compose, GitHub Actions, SonarQube Cloud, Azure Container Apps (Bicep + `azd`) — katalogi `infra/` i `.github/`
 
-Pełny zarys: [`docs/zarys-projektu.md`](docs/zarys-projektu.md) · Plan tygodnia: [`docs/plan-tygodnia.md`](docs/plan-tygodnia.md)
+Dokumentacja: [zarys i status realizacji](docs/zarys-projektu.md) · [scenariusz pokazu](docs/demo.md) · [pytania na obronę](docs/obrona.md) · [dziennik pracy z AI](docs/ai-log.md) · [protokół WebSocket](docs/ws-protocol.md) · [plan tygodnia](docs/plan-tygodnia.md) · [postęp etapów](docs/etapy/postep.md) · [zrzuty z testu akceptacyjnego](docs/screenshots/README.md)
 
-## Szybki start (lokalnie)
+## Architektura
+
+```mermaid
+flowchart LR
+    subgraph Klienci
+        PA["Aplikacja Pasażer<br/>Flutter / Android"]
+        DA["Aplikacja Kierowca<br/>Flutter / Android"]
+        AW["Panel admina<br/>Flutter Web"]
+    end
+
+    subgraph ACA["Azure Container Apps (staging, francecentral)"]
+        WEB["ca-admin<br/>nginx + Flutter Web"]
+        API["ca-api<br/>FastAPI: REST + WebSocket /ws"]
+        WK["ca-worker<br/>Celery worker + beat"]
+        KC["ca-keycloak<br/>Keycloak 26.8"]
+        RD[("ca-redis<br/>GEO, pub/sub, broker")]
+        PG[("ca-postgres<br/>PostgreSQL 18 + PostGIS<br/>dane na Azure Files")]
+        JOB["job-migrate<br/>Alembic + seed"]
+    end
+
+    BLOB[("Azure Blob Storage<br/>dokumenty kierowców")]
+    STRIPE["Stripe (tryb testowy)"]
+    OSM["OpenStreetMap<br/>kafelki mapy"]
+
+    PA & DA & AW -->|"OIDC + PKCE"| KC
+    AW --> WEB
+    PA & DA & AW -->|"REST / WS + JWT"| API
+    API -->|"JWKS, Admin API"| KC
+    API <--> RD
+    WK <--> RD
+    API --> PG
+    WK --> PG
+    KC --> PG
+    JOB --> PG
+    API -->|"link SAS"| BLOB
+    DA -->|"upload dokumentów"| BLOB
+    PA & DA -->|"kafelki"| OSM
+    PA -->|"PaymentSheet"| STRIPE
+    API -->|"PaymentIntent"| STRIPE
+    STRIPE -->|"webhook (podpis, idempotencja)"| API
+```
+
+Najważniejsze zasady: kontrakt API to `openapi/openapi.json` generowany z kodu FastAPI (klient Dart jest generowany z niego, a CI pilnuje zgodności); stan kursu jest zawsze w PostgreSQL (Redis to dane ulotne); stan płatności online ustala wyłącznie webhook Stripe, nie aplikacja. Pełny opis: [`docs/zarys-projektu.md`](docs/zarys-projektu.md), zasady dla agentów AI: [`AGENTS.md`](AGENTS.md).
+
+## Struktura repozytorium
+
+```
+backend/        FastAPI (modularny monolit), Alembic, testy
+mobile/         Flutter pub workspace: apps/passenger, apps/driver, apps/admin_web, packages/core, packages/api_client
+infra/          Keycloak (realm jako kod), Azure (Bicep), obraz PostGIS
+openapi/        openapi.json — kontrakt API (źródło prawdy dla klienta Dart)
+scripts/        demo_flow.py, demo_payments.py, gen-api-client.sh
+docs/           zarys, plan, postęp, demo, obrona, protokół WebSocket, dziennik pracy z AI, zrzuty ekranu
+.github/        CI/CD (ci.yml, deploy.yml, release-apk.yml, regen.yml)
+```
+
+## Uruchomienie lokalne
 
 Wymagane: Git, Docker Desktop (lub Docker Engine + Compose v2). Dla backendu: [uv](https://docs.astral.sh/uv/). Dla aplikacji: Flutter 3.47.1.
 
@@ -25,22 +81,21 @@ To wszystko — bez kluczy i ręcznych kroków. Pierwszy start trwa ok. 1,5 min 
 - **migrate** — przy każdym starcie: migracje Alembica, potem dane demo (gminy Wieliczka i Niepołomice z różnymi cennikami). Seed jest idempotentny — kolejne starty niczego nie duplikują,
 - **api** (FastAPI), **worker** i **beat** (Celery: limit 20 s na ofertę, rezerwacje, push).
 
+Profile opcjonalne: `stripe` (usługa `stripe-cli`, patrz niżej) i `admin` (panel admina).
+
 | Usługa | Adres | Dane logowania |
 |---|---|---|
 | API (Swagger) | http://localhost:8000/docs | — |
 | Keycloak | http://localhost:8080 | konsola: `admin` / `admin` |
 | Mailpit (podgląd maili) | http://localhost:8025 | — |
 | Azurite (Blob) | http://localhost:10000 | konto deweloperskie `devstoreaccount1` |
+| Panel admina (profil `admin`) | http://localhost:5173 | `admin@podwozka.test` |
 
 Bez kluczy Google adresy idą przez Nominatim, a wycena liczy trasę po prostej. Push FCM bez klucza jest tylko logowany przez workera (z kluczem: sekcja „Powiadomienia push (FCM)”). Opcjonalne klucze: `.env.example`, `secrets/README.md`.
 
 Reset do stanu „po sklonowaniu” (baza, realm, pliki): `docker compose down -v`.
 
-**Token do Swaggera** (przycisk *Authorize*), tylko lokalnie:
-
-```bash
-curl -s -X POST http://localhost:8080/realms/podwozka/protocol/openid-connect/token   -d grant_type=password -d client_id=dev-cli   -d username=pasazer@podwozka.test -d 'password=Test1234!'
-```
+### Konta testowe (tylko lokalnie)
 
 Użytkownicy testowi w realmie `podwozka` (hasło dla wszystkich: `Test1234!`):
 
@@ -49,6 +104,14 @@ Użytkownicy testowi w realmie `podwozka` (hasło dla wszystkich: `Test1234!`):
 | `pasazer@podwozka.test` | passenger |
 | `kierowca@podwozka.test` | passenger, driver |
 | `admin@podwozka.test` | admin |
+
+**Token do Swaggera** (przycisk *Authorize*), tylko lokalnie:
+
+```bash
+curl -s -X POST http://localhost:8080/realms/podwozka/protocol/openid-connect/token   -d grant_type=password -d client_id=dev-cli   -d username=pasazer@podwozka.test -d 'password=Test1234!'
+```
+
+Na stagingu nie ma klienta `dev-cli` ani haseł `Test1234!` — hasła kont demo są generowane (patrz „Staging na Azure”).
 
 ### Demo end-to-end (kurs za gotówkę)
 
@@ -67,7 +130,7 @@ Skrypt przechodzi cały scenariusz przez prawdziwe API (tokeny z klienta `dev-cl
 5. kierowca dostaje ofertę, przyjmuje ją, wykonuje dojazd → na miejscu → start → koniec i potwierdza gotówkę;
 6. obie strony wystawiają oceny, a na końcu skrypt sprawdza zarobki kierowcy.
 
-Trwa ok. 10 s. Można go uruchamiać wielokrotnie: wniosek kierowcy idzie tylko przy pierwszym biegu, a niedokończony kurs z przerwanego biegu jest domykany. Kod wyjścia 0 oznacza, że cały scenariusz przeszedł.
+Trwa ok. 10 s. Można go uruchamiać wielokrotnie: wniosek kierowcy idzie tylko przy pierwszym biegu, a niedokończony kurs z przerwanego biegu jest domykany. Kod wyjścia 0 oznacza, że cały scenariusz przeszedł. Scenariusz pokazu na żywo (z aplikacjami i planem awaryjnym): [`docs/demo.md`](docs/demo.md).
 
 ### Płatności Stripe lokalnie (karta, BLIK — tryb testowy)
 
@@ -88,7 +151,7 @@ Bez kluczy Stripe API oferuje tylko gotówkę (`GET /config` → `payment_method
    uv run --project backend python scripts/demo_payments.py
    ```
 
-`demo_payments.py` symuluje PaymentSheet po stronie serwera (karta `pm_card_visa`, BLIK z dowolnym 6-cyfrowym kodem w sandboxie): karta — zamówienie → blokada (`authorized`) → kurs → `complete` → capture → `paid`; BLIK — zamówienie → `paid` → kierowca anuluje → zwrot → `refunded`. Stan płatności zmienia wyłącznie webhook. Zwykłe `docker compose up -d` (bez profilu) działa jak wcześniej, bez `stripe-cli`.
+`demo_payments.py` symuluje PaymentSheet po stronie serwera (karta `pm_card_visa`, BLIK z dowolnym 6-cyfrowym kodem w sandboxie): karta — zamówienie → blokada (`authorized`) → kurs → `complete` → capture → `paid`; BLIK — zamówienie → `paid` → kierowca anuluje → zwrot → `refunded`. Stan płatności zmienia wyłącznie webhook. Zwykłe `docker compose up -d` (bez profilu) działa jak wcześniej, bez `stripe-cli`. Uproszczenie: bez opłat za anulowanie.
 
 ### Backend bez Dockera
 
@@ -114,7 +177,33 @@ docker compose --profile admin up -d --build admin   # ten sam obraz co na Azure
 # albo z hot reload: cd mobile/apps/admin_web && flutter run -d chrome --web-port 5173
 ```
 
-Logowanie: `admin@podwozka.test` / `Test1234!`. Konto bez roli `admin` (np. `pasazer@`) zobaczy „Brak uprawnień”. Adresy API i Keycloaka obraz bierze ze zmiennych `API_BASE_URL` i `OIDC_ISSUER` (plik `/config.json` generowany przy starcie kontenera), więc jeden obraz działa lokalnie i na stagingu. Szczegóły i wybór pakietu OIDC: [`mobile/README.md`](mobile/README.md#panel-admina-appsadmin_web-flutter-web).
+Logowanie: `admin@podwozka.test` / `Test1234!`. Konto bez roli `admin` (np. `pasazer@`) zobaczy „Brak uprawnień”. Adresy API i Keycloaka obraz bierze ze zmiennych `API_BASE_URL` i `OIDC_ISSUER` (plik `/config.json` generowany przy starcie kontenera), więc jeden obraz działa lokalnie i na stagingu. Ekrany: wnioski kierowców (podgląd dokumentów, zatwierdź / odrzuć / zawieś / przywróć), kursy z filtrami, gminy i cenniki (odczyt). Szczegóły i wybór pakietu OIDC: [`mobile/README.md`](mobile/README.md#panel-admina-appsadmin_web-flutter-web).
+
+## Testy i lint
+
+Komendy z plików `AGENTS.md` obszarów ([backend](backend/AGENTS.md), [mobile](mobile/AGENTS.md), [infra](infra/AGENTS.md)). Dokładnie te same kontrole uruchamia CI.
+
+```bash
+# Backend (wymaga Postgresa z PostGIS na localhost:5432 i Redisa: docker compose up -d db redis keycloak)
+cd backend
+uv run ruff check . && uv run ruff format --check . && uv run mypy app
+uv run pytest
+
+# Mobile (z katalogu mobile/)
+flutter pub get
+dart format --set-exit-if-changed . && flutter analyze
+(cd packages/core && flutter test) ; (cd apps/passenger && flutter test) ; (cd apps/driver && flutter test) ; (cd apps/admin_web && flutter test)
+
+# Infra: skrypty Keycloaka, realm stagingu, Bicep
+python3 -m unittest discover -s infra/keycloak -p "test_*.py"
+python3 infra/keycloak/make_staging_realm.py --check
+az bicep build --file infra/azure/main.bicep --stdout > /dev/null
+
+# Kontrakt API po zmianie schematów backendu (eksport openapi.json + regeneracja klienta Dart; wymaga Dockera)
+./scripts/gen-api-client.sh
+```
+
+Testy backendu używają bazy `podwozka_test` i Redisa w bazie 15, integracje (Stripe, Blob, FCM, Keycloak Admin) są podmieniane na fake'i — żadnych prawdziwych wywołań sieciowych.
 
 ### Powiadomienia push (FCM)
 
@@ -157,6 +246,17 @@ iOS: wymaga jeszcze klucza APNs w Firebase (konto Apple Developer) i `GoogleServ
 ## Staging na Azure
 
 Infrastruktura jako kod: [`azure.yaml`](azure.yaml) + [`infra/azure/`](infra/azure) (Bicep). Wszystko trafia do **jednej** grupy zasobów `rg-podwozka-<env>` (np. `rg-podwozka-staging`); nic poza nią nie jest tworzone ani usuwane.
+
+Adresy (środowisko `staging`, region francecentral; aktualne wartości: `azd env get-value API_URL`, `KEYCLOAK_URL`, `ADMIN_PANEL_URL`):
+
+| Co | Adres |
+|---|---|
+| API (Swagger) | `https://ca-api.politepebble-5f8692da.francecentral.azurecontainerapps.io/docs` |
+| Keycloak | `https://ca-keycloak.politepebble-5f8692da.francecentral.azurecontainerapps.io` |
+| Panel admina | `https://ca-admin.politepebble-5f8692da.francecentral.azurecontainerapps.io` |
+| APK | [GitHub Releases](https://github.com/Paffk0o/podwozka/releases) (pre-release `staging-…`) |
+
+API skaluje się do zera, więc pierwsze żądanie po przerwie trwa kilkanaście sekund (zimny start) — przed pokazem „obudź” je wywołaniem `/health`.
 
 | Usługa | Zasób | Uwagi |
 |---|---|---|
@@ -201,6 +301,21 @@ export DEMO_PASSENGER_PASSWORD=… DEMO_DRIVER_PASSWORD=… DEMO_ADMIN_PASSWORD=
 uv run --project backend python scripts/demo_flow.py --api "$(azd env get-value API_URL)" --keycloak "$(azd env get-value KEYCLOAK_URL)"
 ```
 
+### Kolejne deploye (CI → Azure przez OIDC)
+
+Merge do `main` → po zielonym CI workflow [`deploy.yml`](.github/workflows/deploy.yml) loguje się do Azure przez OIDC (bez haseł) i robi `azd deploy` usług `api`, `keycloak`, `worker` + migracje, a na końcu `admin` (panel to tylko pliki statyczne; jego błąd nie może zatrzymać migracji po wdrożeniu nowego API). Usługi `postgres` CI nie wdraża: nowa rewizja kontenera bazy na chwilę nakładałaby się na starą na tym samym wolumenie danych (ryzyko uszkodzenia danych); zmianę obrazu bazy wdraża się świadomie `azd deploy postgres`. Jednorazowo ustaw zmienne repozytorium (wartości z `azd env get-values`):
+
+```bash
+gh variable set AZURE_CLIENT_ID --body "$(azd env get-value GITHUB_DEPLOY_CLIENT_ID)"
+gh variable set AZURE_TENANT_ID --body "$(azd env get-value AZURE_TENANT_ID)"
+gh variable set AZURE_SUBSCRIPTION_ID --body "$(azd env get-value AZURE_SUBSCRIPTION_ID)"
+gh variable set AZURE_ENV_NAME --body staging
+gh variable set AZURE_LOCATION --body "$(azd env get-value AZURE_LOCATION)"
+gh variable set AZURE_CONTAINER_REGISTRY_ENDPOINT --body "$(azd env get-value AZURE_CONTAINER_REGISTRY_ENDPOINT)"
+```
+
+Zmiany w `infra/azure` (Bicep) workflow nie wdraża — po merge uruchom lokalnie `azd provision` (albo `azd up`).
+
 ### Stripe na stagingu
 
 Płatności online (karta, BLIK) działają na stagingu w trybie testowym Stripe. Bez kluczy staging oferuje tylko gotówkę (jak wcześniej). Klucze to dane z zewnętrznego serwisu, więc azd ich **nie generuje**: parametry `stripePublishableKey`, `stripeSecretKey` i `stripeWebhookSecret` (dwa ostatnie `@secure()`) mają w Bicepie domyślną wartość pustą, a `main.parameters.json` mapuje je na zmienne środowiska azd `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (`${NAZWA=}` = pusty ciąg, gdy zmiennej brak — dlatego `azd up --no-prompt` nie pyta). Wartości leżą lokalnie w `.azure/staging/.env` (poza gitem). Sekrety Container Apps `stripe-secret-key` i `stripe-webhook-secret` powstają w `ca-api` i `ca-worker` tylko dla niepustych wartości.
@@ -243,24 +358,9 @@ KEYCLOAK_URL="$(azd env get-value KEYCLOAK_URL)" ADMIN_PANEL_URL="$(azd env get-
 
 Skrypt trzeba uruchomić ponownie tylko wtedy, gdy zmieni się adres panelu (nowe środowisko ACA) albo realm zostanie zaimportowany od nowa z innym `ADMIN_PANEL_URL`. Nie jest hookiem `postdeploy`, bo wymagałby hasła admina realmu `master` w GitHub Actions — adres panelu jest stały, więc wystarcza jedno uruchomienie z laptopa. Na nowym środowisku (`azd up` od zera) nie jest potrzebny: realm importuje się już z właściwym `ADMIN_PANEL_URL`.
 
-### Kolejne deploye
-
-Merge do `main` → po zielonym CI workflow [`deploy.yml`](.github/workflows/deploy.yml) loguje się do Azure przez OIDC (bez haseł) i robi `azd deploy` usług `api`, `keycloak`, `worker` + migracje, a na końcu `admin` (panel to tylko pliki statyczne; jego błąd nie może zatrzymać migracji po wdrożeniu nowego API). Usługi `postgres` CI nie wdraża: nowa rewizja kontenera bazy na chwilę nakładałaby się na starą na tym samym wolumenie danych (ryzyko uszkodzenia danych); zmianę obrazu bazy wdraża się świadomie `azd deploy postgres`. Jednorazowo ustaw zmienne repozytorium (wartości z `azd env get-values`):
-
-```bash
-gh variable set AZURE_CLIENT_ID --body "$(azd env get-value GITHUB_DEPLOY_CLIENT_ID)"
-gh variable set AZURE_TENANT_ID --body "$(azd env get-value AZURE_TENANT_ID)"
-gh variable set AZURE_SUBSCRIPTION_ID --body "$(azd env get-value AZURE_SUBSCRIPTION_ID)"
-gh variable set AZURE_ENV_NAME --body staging
-gh variable set AZURE_LOCATION --body "$(azd env get-value AZURE_LOCATION)"
-gh variable set AZURE_CONTAINER_REGISTRY_ENDPOINT --body "$(azd env get-value AZURE_CONTAINER_REGISTRY_ENDPOINT)"
-```
-
-Zmiany w `infra/azure` (Bicep) workflow nie wdraża — po merge uruchom lokalnie `azd provision` (albo `azd up`).
-
 ### Pobranie APK (aplikacje na staging)
 
-Workflow [`release-apk.yml`](.github/workflows/release-apk.yml) po każdym udanym „Deploy staging” na `main` (albo ręcznie: Actions → Release APK (staging) → Run workflow) buduje podpisane APK aplikacji pasażera i kierowcy skierowane na staging i publikuje je jako **pre-release** w zakładce Releases (tag `staging-<data>-<nr uruchomienia>`, pliki `podwozka-pasazer-<wersja>.apk` i `podwozka-kierowca-<wersja>.apk`). Nazwa wersji pochodzi z `pubspec.yaml` aplikacji (obie muszą być równe), numer builda (`versionCode`) to `github.run_number`. Nic nie trafia do Google Play. Klucz publiczny Stripe aplikacja pobiera z `GET /config`, więc nie jest wkompilowany.
+Workflow [`release-apk.yml`](.github/workflows/release-apk.yml) po każdym udanym „Deploy staging” na `main` (albo ręcznie: Actions → Release APK (staging) → Run workflow) buduje podpisane APK aplikacji pasażera i kierowcy skierowane na staging i publikuje je jako **pre-release** w zakładce [Releases](https://github.com/Paffk0o/podwozka/releases) (tag `staging-<data>-<nr uruchomienia>`, pliki `podwozka-pasazer-<wersja>.apk` i `podwozka-kierowca-<wersja>.apk`). Nazwa wersji pochodzi z `pubspec.yaml` aplikacji (obie muszą być równe), numer builda (`versionCode`) to `github.run_number`. Nic nie trafia do Google Play. Klucz publiczny Stripe aplikacja pobiera z `GET /config`, więc nie jest wkompilowany.
 
 Jednorazowa konfiguracja (bez niej workflow kończy się czytelnym błędem). Keystore generujesz raz i **przechowujesz kopię poza repo** (np. menedżer haseł) — utrata klucza uniemożliwia aktualizowanie zainstalowanych aplikacji; wszystkie wydania muszą być podpisane tym samym kluczem:
 
@@ -280,7 +380,7 @@ Lokalnie bez keystore'a `flutter build apk --release` działa jak dotąd (podpis
 
 ### Usuwanie i koszty
 
-`azd down --purge` usuwa grupę `rg-podwozka-staging` ze wszystkim w środku (łącznie z tożsamościami); `--purge` od razu czyści też miękko usunięte zasoby.
+`azd down --purge` usuwa grupę `rg-podwozka-staging` ze wszystkim w środku (łącznie z tożsamościami); `--purge` od razu czyści też miękko usunięte zasoby. Usuwanie i tworzenie zasobów to operacje na koncie Azure właściciela — wykonuj je świadomie.
 
 Szacunek miesięczny (ceny PAYG, przy minimalnym ruchu): Container Apps (Postgres, Keycloak, worker, Redis stale włączone; API skaluje do zera) ≈ 25–40 USD, ACR Basic ≈ 5 USD, Azure Files 16 GiB + Log Analytics/Storage ≈ 1–2 USD — **razem ok. 35–50 USD/mies.** (w trybie `flexible`: Postgres B1ms + 32 GB ≈ 16 USD, reszta bez zmian). Gdy staging nie jest potrzebny:
 
@@ -318,19 +418,25 @@ az storage share delete --account-name <stpodwozka…> -n pgdata
 
 Migracje Alembica nie są potrzebne ponownie (schemat jest w zrzucie); po przełączeniu API, worker i Keycloak dostają nowe adresy bazy przy `azd provision`, a kolejny `azd deploy` uruchomi migrację jako no-op.
 
-## Struktura
+### Gdy coś nie działa na stagingu
 
-```
-backend/        FastAPI (modularny monolit), Alembic, testy
-mobile/         Flutter pub workspace: apps/passenger, apps/driver, apps/admin_web, packages/core, packages/api_client
-infra/          Keycloak (realm jako kod), Azure
-openapi/        openapi.json — kontrakt API (źródło prawdy dla klienta Dart)
-docs/           zarys, plan, specyfikacje funkcji, protokół WebSocket, dziennik pracy z AI
-.github/        CI/CD
-```
+- **Pierwsze żądanie wolne / timeout:** API i panel skalują się do zera — odczekaj ok. 15–30 s (zimny start) albo ustaw `API_MIN_REPLICAS=1` i `azd provision`.
+- **Webhook Stripe zwraca 400 lub płatność wisi w `pending`:** sprawdź sekret `whsec_…` (bez spacji, 38 znaków) i zrestartuj rewizje `ca-api` oraz `ca-worker` (komendy w „Stripe na stagingu”) — zmiana wartości sekretu ACA nie tworzy nowej rewizji.
+- **Panel admina: błąd logowania po zmianie adresu:** uruchom ponownie `sync_admin_panel_client.py` (sekcja „Panel admina na stagingu”).
+- **Hasła kont demo:** `azd env config get infra.parameters.demo…Password`; katalog `.azure/` jest tylko lokalnie — nie usuwaj go.
+
+## Powiadomienia push (FCM) — w przygotowaniu
+
+Backend ma gotowy `PushSender` (FCM przez `firebase-admin`, a bez klucza wariant tylko logujący), rejestrację tokenów `PUT /me/device-tokens` i kolejkowanie wysyłki w Celery (oferta, przyjęcie kursu, przyjazd, rezerwacje). Brakuje końcówki po stronie aplikacji i konfiguracji: rejestracji tokenów w obu aplikacjach (`firebase_messaging`) i pliku `google-services.json` dostarczanego wyłącznie z sekretów (nigdy w repo). To punkt 6 etapu 3 — jeszcze niezrobiony ([`docs/etapy/postep.md`](docs/etapy/postep.md)). Do tego czasu zdarzenia na żywo docierają przez WebSocket, gdy aplikacja jest otwarta.
+
+## CI/CD i jakość
+
+Pull request do `main` przechodzi workflow [`ci.yml`](.github/workflows/ci.yml): joby **backend** (ruff, mypy, pytest z Postgres+PostGIS i Redis, pokrycie XML), **contract** (eksport OpenAPI + klient Dart; rozjazd z commitem = błąd), **mobile** (format, analiza, testy z lcov dla pakietów i aplikacji, `flutter build web` panelu), **infra** (testy skryptów Keycloaka, realm stagingu, `az bicep build`) i **sonar** (SonarQube Cloud — Python + Dart, **Quality Gate** jako wymagany status; pokrycie nowego kodu ≥ 80%). `main` jest chroniona rulesetem (wymagane statusy, zakaz force-push).
+
+Po zielonym CI na `main`: [`deploy.yml`](.github/workflows/deploy.yml) wdraża staging (OIDC, bez haseł), a po nim [`release-apk.yml`](.github/workflows/release-apk.yml) publikuje APK. Narzędzie pomocnicze: [`regen.yml`](.github/workflows/regen.yml) (regeneracja klienta API na gałęzi `regen/**`). Projekt w SonarQube Cloud: `Paffk0o_podwozka` (konfiguracja: [`sonar-project.properties`](sonar-project.properties)). Dependabot aktualizuje zależności (major wyłączone).
 
 ## Zasady pracy
 
 1. Każda zmiana przez PR do `main`, wymagane zielone CI i 1 review.
 2. Kontrakt API zmieniamy tylko przez PR, który aktualizuje `openapi/openapi.json` i regeneruje `mobile/packages/api_client`.
-3. Kod pisany z AI — zasady dla agentów są w plikach `AGENTS.md` (root i każdy obszar).
+3. Kod pisany z AI — zasady dla agentów są w plikach `AGENTS.md` (root i każdy obszar); dziennik pracy: [`docs/ai-log.md`](docs/ai-log.md).
