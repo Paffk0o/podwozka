@@ -4,7 +4,7 @@ Mobilna platforma przewozów na żądanie dla małych miejscowości i gmin (proj
 
 - **Mobile:** Flutter 3.47 — aplikacje Pasażer i Kierowca (Android) oraz panel admina (Flutter Web) — katalog `mobile/`
 - **Backend:** Python 3.14, FastAPI, SQLAlchemy 2.1, PostgreSQL 18 + PostGIS, Redis, Celery — katalog `backend/`
-- **Tożsamość:** Keycloak 26.8 (OIDC + PKCE) — katalog `infra/keycloak/`; logowanie administratorów przez Microsoft Entra ID jest rozszerzeniem (patrz [`docs/zarys-projektu.md`](docs/zarys-projektu.md))
+- **Tożsamość:** Keycloak 26.8 (OIDC + PKCE) — katalog `infra/keycloak/`; logowanie administratorów przez Microsoft Entra ID nie jest realizowane — decyzja właściciela (2026-12-03): Keycloak wystarcza
 - **DevOps:** Docker Compose, GitHub Actions, SonarQube Cloud, Azure Container Apps (Bicep + `azd`) — katalogi `infra/` i `.github/`
 
 Dokumentacja: [zarys i status realizacji](docs/zarys-projektu.md) · [scenariusz pokazu](docs/demo.md) · [pytania na obronę](docs/obrona.md) · [dziennik pracy z AI](docs/ai-log.md) · [protokół WebSocket](docs/ws-protocol.md) · [plan tygodnia](docs/plan-tygodnia.md) · [postęp etapów](docs/etapy/postep.md) · [zrzuty z testu akceptacyjnego](docs/screenshots/README.md)
@@ -205,44 +205,6 @@ az bicep build --file infra/azure/main.bicep --stdout > /dev/null
 
 Testy backendu używają bazy `podwozka_test` i Redisa w bazie 15, integracje (Stripe, Blob, FCM, Keycloak Admin) są podmieniane na fake'i — żadnych prawdziwych wywołań sieciowych.
 
-### Powiadomienia push (FCM)
-
-Trzy powiadomienia, wysyłane przez workera Celery (zadanie `push.send`, firebase-admin, FCM HTTP v1) do wszystkich urządzeń użytkownika:
-
-| Zdarzenie | Do kogo | Treść | `data` (nawigacja po kliknięciu) |
-|---|---|---|---|
-| nowa oferta kursu | kierowca | „Nowe zlecenie” — „Odbiór: … — masz 20 s na decyzję” | `type=offer.new`, `offer_id`, `ride_id` → zakładka „Praca” |
-| kierowca przyjął kurs | pasażer | „Kierowca w drodze” | `type=ride.driver_assigned`, `ride_id` → ekran kursu |
-| kierowca na miejscu | pasażer | „Kierowca na miejscu” — „Kierowca czeka: …” | `type=ride.status`, `status=arrived`, `ride_id` → ekran kursu |
-
-Te same kanały niosą przypomnienia o rezerwacjach (`ride_id` bez `type` → szczegóły rezerwacji / „Giełda”). Aplikacje rejestrują token po zalogowaniu (`PUT /me/device-tokens`, też przy `onTokenRefresh`), a przy wylogowaniu wyrejestrowują go (`DELETE /me/device-tokens/{token}`) i usuwają w FCM. Tokeny, które FCM zgłosi jako nieważne (`UNREGISTERED`, `SENDER_ID_MISMATCH`), worker usuwa z bazy. Na pierwszym planie system nie pokazuje powiadomienia — aplikacja pokazuje pasek (SnackBar) z przyciskiem „Pokaż”.
-
-Projekt Firebase: `podwozka-cae5b`, aplikacje Android `pl.podwozka.passenger` i `pl.podwozka.driver` (to są `applicationId` aplikacji). Dwa pliki — **nigdy w repo** (oba są w `.gitignore`), lokalnie w `secrets/`:
-
-- `secrets/firebase-service-account.json` — klucz konta serwisowego dla backendu (Konsola Firebase → Ustawienia projektu → Konta usługi → Wygeneruj nowy klucz prywatny).
-- `secrets/google-services.json` — konfiguracja obu aplikacji Android (Ustawienia projektu → Twoje aplikacje → pobierz `google-services.json`; jeden plik z oboma klientami).
-
-**Lokalnie:** worker montuje `./secrets` jako `/run/secrets` i domyślnie szuka `/run/secrets/firebase-service-account.json` — jest plik, są prawdziwe pushe; nie ma, worker tylko je loguje (`docker compose logs worker`). Aplikacje: skopiuj plik do obu aplikacji i zbuduj od nowa (bez pliku plugin Gradle `com.google.gms.google-services` nie jest stosowany, aplikacja działa bez push):
-
-```bash
-cp secrets/google-services.json mobile/apps/passenger/android/app/
-cp secrets/google-services.json mobile/apps/driver/android/app/
-```
-
-Emulator musi mieć obraz z Google Play (np. `Pixel_API_36`). Zgoda na powiadomienia (Android 13+) jest pytana zaraz po zalogowaniu.
-
-**Staging:** klucz konta serwisowego jako base64 w zmiennej azd (Bicep: parametr `@secure() firebaseCredentialsJsonBase64` → sekret Container Apps `firebase-credentials` → wolumen typu Secret w `ca-worker` pod `/mnt/firebase/firebase-service-account.json` + `FIREBASE_CREDENTIALS_FILE`; pusta wartość = pushe tylko logowane). API pushy nie wysyła (tylko kolejkuje), więc klucz ma tylko worker.
-
-```bash
-azd env set FIREBASE_CREDENTIALS_JSON_BASE64 "$(base64 -w0 secrets/firebase-service-account.json)"
-azd provision
-# zmiana WARTOŚCI sekretu nie tworzy nowej rewizji — zrestartuj workera jak przy Stripe (niżej)
-```
-
-**CI (APK):** `release-apk.yml` dekoduje sekret repozytorium `GOOGLE_SERVICES_JSON_BASE64` do `android/app/google-services.json` obu aplikacji przed buildem; bez sekretu (albo gdy plik nie zawiera obu aplikacji) workflow kończy się błędem. Ustawienie: `gh secret set GOOGLE_SERVICES_JSON_BASE64 --body "$(base64 -w0 secrets/google-services.json)"`. CI Mobile (testy) pliku nie potrzebuje — Firebase jest w testach za interfejsem `PushMessaging`.
-
-iOS: wymaga jeszcze klucza APNs w Firebase (konto Apple Developer) i `GoogleService-Info.plist` — poza zakresem etapu 3; bez nich aplikacja na iOS działa bez push.
-
 ## Staging na Azure
 
 Infrastruktura jako kod: [`azure.yaml`](azure.yaml) + [`infra/azure/`](infra/azure) (Bicep). Wszystko trafia do **jednej** grupy zasobów `rg-podwozka-<env>` (np. `rg-podwozka-staging`); nic poza nią nie jest tworzone ani usuwane.
@@ -425,9 +387,43 @@ Migracje Alembica nie są potrzebne ponownie (schemat jest w zrzucie); po przeł
 - **Panel admina: błąd logowania po zmianie adresu:** uruchom ponownie `sync_admin_panel_client.py` (sekcja „Panel admina na stagingu”).
 - **Hasła kont demo:** `azd env config get infra.parameters.demo…Password`; katalog `.azure/` jest tylko lokalnie — nie usuwaj go.
 
-## Powiadomienia push (FCM) — w przygotowaniu
+## Powiadomienia push (FCM)
 
-Backend ma gotowy `PushSender` (FCM przez `firebase-admin`, a bez klucza wariant tylko logujący), rejestrację tokenów `PUT /me/device-tokens` i kolejkowanie wysyłki w Celery (oferta, przyjęcie kursu, przyjazd, rezerwacje). Brakuje końcówki po stronie aplikacji i konfiguracji: rejestracji tokenów w obu aplikacjach (`firebase_messaging`) i pliku `google-services.json` dostarczanego wyłącznie z sekretów (nigdy w repo). To punkt 6 etapu 3 — jeszcze niezrobiony ([`docs/etapy/postep.md`](docs/etapy/postep.md)). Do tego czasu zdarzenia na żywo docierają przez WebSocket, gdy aplikacja jest otwarta.
+Trzy powiadomienia, wysyłane przez workera Celery (zadanie `push.send`, firebase-admin, FCM HTTP v1) do wszystkich urządzeń użytkownika:
+
+| Zdarzenie | Do kogo | Treść | `data` (nawigacja po kliknięciu) |
+|---|---|---|---|
+| nowa oferta kursu | kierowca | „Nowe zlecenie” — „Odbiór: … — masz 20 s na decyzję” | `type=offer.new`, `offer_id`, `ride_id` → zakładka „Praca” |
+| kierowca przyjął kurs | pasażer | „Kierowca w drodze” | `type=ride.driver_assigned`, `ride_id` → ekran kursu |
+| kierowca na miejscu | pasażer | „Kierowca na miejscu” — „Kierowca czeka: …” | `type=ride.status`, `status=arrived`, `ride_id` → ekran kursu |
+
+Te same kanały niosą przypomnienia o rezerwacjach (`ride_id` bez `type` → szczegóły rezerwacji / „Giełda”). Aplikacje rejestrują token po zalogowaniu (`PUT /me/device-tokens`, też przy `onTokenRefresh`), a przy wylogowaniu wyrejestrowują go (`DELETE /me/device-tokens/{token}`) i usuwają w FCM. Tokeny, które FCM zgłosi jako nieważne (`UNREGISTERED`, `SENDER_ID_MISMATCH`), worker usuwa z bazy. Na pierwszym planie system nie pokazuje powiadomienia — aplikacja pokazuje pasek (SnackBar) z przyciskiem „Pokaż”.
+
+Projekt Firebase: `podwozka-cae5b`, aplikacje Android `pl.podwozka.passenger` i `pl.podwozka.driver` (to są `applicationId` aplikacji). Dwa pliki — **nigdy w repo** (oba są w `.gitignore`), lokalnie w `secrets/`:
+
+- `secrets/firebase-service-account.json` — klucz konta serwisowego dla backendu (Konsola Firebase → Ustawienia projektu → Konta usługi → Wygeneruj nowy klucz prywatny).
+- `secrets/google-services.json` — konfiguracja obu aplikacji Android (Ustawienia projektu → Twoje aplikacje → pobierz `google-services.json`; jeden plik z oboma klientami).
+
+**Lokalnie:** worker montuje `./secrets` jako `/run/secrets` i domyślnie szuka `/run/secrets/firebase-service-account.json` — jest plik, są prawdziwe pushe; nie ma, worker tylko je loguje (`docker compose logs worker`). Aplikacje: skopiuj plik do obu aplikacji i zbuduj od nowa (bez pliku plugin Gradle `com.google.gms.google-services` nie jest stosowany, aplikacja działa bez push):
+
+```bash
+cp secrets/google-services.json mobile/apps/passenger/android/app/
+cp secrets/google-services.json mobile/apps/driver/android/app/
+```
+
+Emulator musi mieć obraz z Google Play (np. `Pixel_API_36`). Zgoda na powiadomienia (Android 13+) jest pytana zaraz po zalogowaniu.
+
+**Staging:** klucz konta serwisowego jako base64 w zmiennej azd (Bicep: parametr `@secure() firebaseCredentialsJsonBase64` → sekret Container Apps `firebase-credentials` → wolumen typu Secret w `ca-worker` pod `/mnt/firebase/firebase-service-account.json` + `FIREBASE_CREDENTIALS_FILE`; pusta wartość = pushe tylko logowane). API pushy nie wysyła (tylko kolejkuje), więc klucz ma tylko worker.
+
+```bash
+azd env set FIREBASE_CREDENTIALS_JSON_BASE64 "$(base64 -w0 secrets/firebase-service-account.json)"
+azd provision
+# zmiana WARTOŚCI sekretu nie tworzy nowej rewizji — zrestartuj workera jak przy Stripe (niżej)
+```
+
+**CI (APK):** `release-apk.yml` dekoduje sekret repozytorium `GOOGLE_SERVICES_JSON_BASE64` do `android/app/google-services.json` obu aplikacji przed buildem; bez sekretu (albo gdy plik nie zawiera obu aplikacji) workflow kończy się błędem. Ustawienie: `gh secret set GOOGLE_SERVICES_JSON_BASE64 --body "$(base64 -w0 secrets/google-services.json)"`. CI Mobile (testy) pliku nie potrzebuje — Firebase jest w testach za interfejsem `PushMessaging`.
+
+iOS: wymaga jeszcze klucza APNs w Firebase (konto Apple Developer) i `GoogleService-Info.plist` — poza zakresem etapu 3; bez nich aplikacja na iOS działa bez push.
 
 ## CI/CD i jakość
 

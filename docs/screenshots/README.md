@@ -107,3 +107,31 @@ sesję w Keycloaku (kolejne logowanie znów pokazuje formularz). `pasazer@podwoz
 
 Nie sprawdzono na żywo: filtr dat i gminy w kursach, paginacja powyżej 20 kursów, odświeżanie tokenu po wygaśnięciu
 (pokryte testami jednostkowymi), panel na stagingu (wymaga `azd provision` + `azd deploy admin`).
+
+## Etap 3 — powiadomienia push
+
+Test na żywo 2026-12-03: jeden emulator (Pixel, Android 16, cold boot), lokalny backend z gałęzi `regen/fcm-push`
+(API i worker Celery z prawdziwym kluczem konta serwisowego Firebase w `FIREBASE_CREDENTIALS_FILE`), debug APK
+obu aplikacji z `google-services.json`. Drugą stronę kursu prowadził skrypt przez API (wzorem
+`scripts/demo_flow.py`): pasażer zamawia, kierowca jest online przez WebSocket, przyjmuje, dojeżdża.
+
+**Wynik: zaliczony.** Po zalogowaniu aplikacja pyta o zgodę na powiadomienia i rejestruje token
+(`PUT /me/device-tokens` → 204). Wszystkie trzy powiadomienia przyszły przez FCM przy aplikacji w tle
+(worker: `push.send … succeeded: 1`). Kliknięcie otwiera właściwy ekran: kierowca — ofertę z odliczaniem,
+pasażer — aktywny kurs. Na pierwszym planie powiadomienie pokazuje się jako SnackBar z akcją „Pokaż”.
+Wylogowanie kierowcy wysyła `DELETE /me/device-tokens/{token}` → 204.
+
+| # | Ekran | Opis |
+|---|---|---|
+| 38 | Kierowca | Zgoda na powiadomienia zaraz po zalogowaniu — [38](38-kierowca-zgoda-powiadomienia.jpg) |
+| 39 | Kierowca | Push „Nowe zlecenie” (aplikacja w tle) — [39](39-kierowca-push-nowe-zlecenie.jpg) |
+| 40 | Kierowca | Po kliknięciu: oferta z odliczaniem, „Przyjmij” / „Odrzuć” — [40](40-kierowca-oferta-po-kliknieciu.jpg) |
+| 41 | Pasażer | Zgoda na powiadomienia zaraz po zalogowaniu — [41](41-pasazer-zgoda-powiadomienia.jpg) |
+| 42 | Pasażer | Push „Kierowca w drodze” — [42](42-pasazer-push-kierowca-w-drodze.jpg) |
+| 43 | Pasażer | Push „Kierowca na miejscu” (zgrupowany z poprzednim) — [43](43-pasazer-push-kierowca-na-miejscu.jpg) |
+| 44 | Pasażer | Po kliknięciu: ekran aktywnego kursu „Kierowca przyjął kurs” — [44](44-pasazer-kurs-po-kliknieciu.jpg) |
+| 45 | Pasażer | Aplikacja na pierwszym planie: SnackBar „Kierowca na miejscu — …” z akcją „Pokaż” — [45](45-pasazer-push-na-pierwszym-planie.jpg) |
+
+Nie sprawdzono na żywo: iOS (brak klucza APNs i konta Apple Developer), push na stagingu (wymaga `azd provision`
+z `FIREBASE_CREDENTIALS_JSON_BASE64`), APK z `release-apk.yml` w CI, przypomnienia o rezerwacji (pokryte testami),
+usuwanie nieważnego tokenu po odpowiedzi FCM (pokryte testem z fake’owym SDK).

@@ -29,7 +29,7 @@ Poniższy dokument to oryginalny zarys z października. Oryginalne założenia z
 | Logowanie pasażera i kierowcy (Keycloak, PKCE) | Zrobione | `flutter_appauth`, realm jako kod, role, odświeżanie tokenu; backend weryfikuje JWT (JWKS, `iss`, `aud`, `azp`) |
 | Weryfikacja telefonu SMS | Nie zrobione | endpointy są stubami (501), bez SMSAPI; zamówienie nie wymaga weryfikacji (flaga `REQUIRE_VERIFIED_PHONE` wyłączona); telefon zapisywany w profilu (E.164) |
 | Usunięcie konta (`DELETE /me`) | Nie zrobione | stub 501; wymóg App Store nieistotny bez iOS |
-| Logowanie admina przez Entra ID | Nie zrobione (rozszerzenie) | admin loguje się kontem Keycloaka z rolą `admin` (PKCE); brokering Entra ID opisany w §5.3 jako rozszerzenie (pkt 8 etapu 3, opcjonalny) |
+| Logowanie admina przez Entra ID | Nie realizowane — decyzja właściciela | admin loguje się kontem Keycloaka z rolą `admin` (PKCE); 2026-12-03 właściciel zrezygnował z pkt 8 etapu 3 (Keycloak wystarcza); §5.3 zostaje jako opis możliwego rozszerzenia |
 | 2 regiony z różnymi cennikami | Zrobione | Wieliczka i Niepołomice, `ST_Contains`, wersjonowane cenniki, mnożnik nocny |
 | Wycena „z góry”, kurs teraz i na później, giełda rezerwacji | Zrobione | wycena 5 min, rezerwacje 30 min–14 dni, giełda, przypomnienie T−60, dyspozycja T−30 |
 | Dyspozycja z limitem czasu, śledzenie na żywo, statusy, anulowanie | Zrobione | Redis GEO, oferta 20 s (Celery), WebSocket + pub/sub, maszyna stanów z audytem |
@@ -38,7 +38,7 @@ Poniższy dokument to oryginalny zarys z października. Oryginalne założenia z
 | Oceny, historia kursów, zarobki kierowcy | Zrobione | oceny obustronne, `driver_ledger`, `GET /earnings` (gotówka vs prowizja) |
 | Panel admina: wnioski z dokumentami | Zrobione | Flutter Web w ACA (`ca-admin`), podgląd dokumentu przez SAS, zatwierdź / odrzuć / zawieś / przywróć |
 | Panel admina: regiony (import GeoJSON) i cenniki | Częściowo | gminy i cenniki tylko do odczytu w panelu; CRUD regionów i cenników istnieje w API (admin), bez UI i importu GeoJSON |
-| Push dla kluczowych zdarzeń | W toku | backend gotowy (FCM / logujący fallback, kolejka Celery), brak rejestracji tokenów w aplikacjach — pkt 6 etapu 3 |
+| Push dla kluczowych zdarzeń | Zrobione (lokalnie) | FCM: nowe zlecenie → kierowca, „Kierowca w drodze” i „Kierowca na miejscu” → pasażer; rejestracja/wyrejestrowanie tokenu w obu aplikacjach; sprawdzone na emulatorze z prawdziwym FCM — pkt 6 etapu 3 (#72), staging po `azd provision` |
 | Sentry (aplikacje i backend) | Częściowo | backend: `sentry-sdk` inicjowany, gdy ustawiono `SENTRY_DSN`; w aplikacjach brak |
 | CI/CD z Quality Gate, staging na ACA | Zrobione | `ci.yml` (backend, kontrakt, mobile, infra, Sonar), `deploy.yml` przez OIDC, Quality Gate wymagany w rulesecie `main` |
 | APK dystrybucyjne | Zrobione (inaczej) | GitHub Releases (pre-release po deployu) zamiast Firebase App Distribution |
@@ -56,7 +56,7 @@ Poniższy dokument to oryginalny zarys z października. Oryginalne założenia z
 | **Nawigacja kierowcy przez przekazanie trasy** (§3.1 #8) | zgodnie z zarysem | `url_launcher` → Google Maps / Waze |
 | **APK przez GitHub Releases** zamiast Firebase App Distribution / TestFlight | brak Firebase i konta Apple na tym etapie | pre-release po każdym deployu na `main` |
 | **Obrazy w Azure Container Registry** zamiast GHCR (§7.3) | pull przez tożsamość zarządzaną (AcrPull), deploy przez `azd` | ACR Basic ≈ 5 USD/mies. |
-| **Panel admina: logowanie Keycloak (bez Entra ID)** | Entra ID wymaga rejestracji aplikacji w tenancie i konfiguracji brokera; pkt 8 etapu 3 jest opcjonalny | opis w §5.3 pozostaje docelową ścieżką |
+| **Panel admina: logowanie Keycloak (bez Entra ID)** | decyzja właściciela 2026-12-03: logowanie przez Keycloak wystarcza (pkt 8 etapu 3 — rezygnacja) | §5.3 opisuje brokering Entra ID tylko jako możliwe rozszerzenie |
 | **Wersje bibliotek** | zarys podawał wersje z 10.10.2026 | faktycznie używane wersje są w `AGENTS.md` (m.in. FastAPI 0.162, pytest 9.2) |
 
 Uwaga do §7.3: wdrożenie nie robi smoke testu i automatycznego powrotu do poprzedniej rewizji; migracje działają jako ACA Job (`job-migrate`) w hooku `postdeploy` — błąd joba przerywa deploy.
@@ -125,7 +125,7 @@ Redis zostaje (**8.10**). Jeśli licencja (RSALv2/SSPLv1/AGPLv3) budziłaby wąt
 | OpenAPI Generator (`dart-dio`) | **wersję potwierdzić** (najnowsze wydanie 7.x) | Generowanie `packages/api_client` z `openapi.json` FastAPI | Jeden kontrakt API dla backendu i aplikacji; CI wykrywa rozjazd. |
 | web_socket_channel | **3.0.3** | Śledzenie kursu na żywo, wysyłanie pozycji kierowcy | Oficjalny pakiet Dart. |
 | flutter_stripe | **14.1.0** | PaymentSheet: karta, BLIK, Apple Pay, Google Pay | Oficjalnie wspierany przez Stripe SDK mobilne. |
-| firebase_messaging | **16.7.0** | Push: nowe zlecenie, zmiana statusu, przypomnienie o rezerwacji | Jedyny darmowy kanał push na iOS i Android jednocześnie. |
+| firebase_messaging | **16.7.1** (+ firebase_core 4.15.2) | Push: nowe zlecenie, zmiana statusu, przypomnienie o rezerwacji | Jedyny darmowy kanał push na iOS i Android jednocześnie. |
 | sentry_flutter | **10.0.0** | Błędy i crashe aplikacji | Wydanie 10.0.0 jest z 9.10.2026 — jeśli sprawi problemy, użyć ostatniej 9.x. |
 
 ### 3.3. Backend
@@ -261,7 +261,7 @@ flowchart LR
     API & WK & PA & DA -.-> SENTRY
 ```
 
-**[Status diagramu: na stagingu baza to kontener PostGIS w ACA (nie Flexible Server); Entra ID, SMSAPI i Sentry w aplikacjach nie są podłączone; FCM — backend gotowy, aplikacje w toku. Aktualny diagram stagingu: [`README.md`](../README.md#architektura).]**
+**[Status diagramu: na stagingu baza to kontener PostGIS w ACA (nie Flexible Server); Entra ID, SMSAPI i Sentry w aplikacjach nie są podłączone; FCM — podłączony w backendzie i obu aplikacjach (na stagingu po `azd provision` z kluczem konta serwisowego). Aktualny diagram stagingu: [`README.md`](../README.md#architektura).]**
 
 ### 4.3. Przepływ danych — kurs „teraz”
 
@@ -304,6 +304,9 @@ flowchart LR
 6. Endpointy kierowcy wymagają **roli `driver` w tokenie i statusu `approved` w bazie** — zawieszenie działa natychmiast, bez czekania na wygaśnięcie tokenu.
 
 ### 5.3. Logowanie administratora (Entra ID / AD)
+
+**Status: nie realizowane — decyzja właściciela (2026-12-03): logowanie przez Keycloak wystarcza. Poniżej opis możliwego rozszerzenia.**
+
 1. W Entra ID: rejestracja aplikacji (OIDC), grupa `Podwozka-Admins`, claim grup w tokenie.
 2. W Keycloaku: Identity Provider „Microsoft/OIDC” (alias `entra`) + mapper: członkostwo w grupie → rola `admin`.
 3. Klient `admin-panel` ma nadpisany browser flow zawierający tylko **Identity Provider Redirector → `entra`** — administrator nie może zalogować się hasłem lokalnym; MFA wymusza tenant Entra.
@@ -378,7 +381,7 @@ Ten sam obraz co na staging (bez przebudowy) + ręczne zatwierdzenie w GitHub En
 
 ### 8.1. MVP (na zaliczenie)
 - Rejestracja/logowanie pasażera i kierowcy (Keycloak, PKCE), weryfikacja telefonu, usunięcie konta.
-- Logowanie admina przez Entra ID.
+- ~~Logowanie admina przez Entra ID~~ — nie realizowane — decyzja właściciela (2026-12-03): logowanie przez Keycloak wystarcza.
 - 2 zasiane regiony (np. dwie sąsiednie gminy) z różnymi cennikami — demonstracja wieloregionowości.
 - Wycena „z góry”, zamówienie teraz i na później, giełda rezerwacji.
 - Dyspozycja do najbliższego kierowcy z limitem czasu, śledzenie na żywo, statusy, anulowanie.
@@ -388,7 +391,7 @@ Ten sam obraz co na staging (bez przebudowy) + ręczne zatwierdzenie w GitHub En
 - Push dla kluczowych zdarzeń; Sentry w aplikacjach i backendzie.
 - CI/CD z Quality Gate, staging na ACA, APK w Firebase App Distribution, build iOS w TestFlight.
 
-**[Status MVP: patrz tabela w sekcji 0a — zrobiona większość rdzenia; niezrobione: SMS, usunięcie konta, Entra ID, Apple/Google Pay, push w aplikacjach (w toku), iOS/TestFlight.]**
+**[Status MVP: patrz tabela w sekcji 0a — zrobiona większość rdzenia; niezrobione: SMS, usunięcie konta, Entra ID, Apple/Google Pay, iOS/TestFlight.]**
 
 ### 8.2. Rozszerzenia
 - Wypłaty kierowcom przez **Stripe Connect** (kierowcy jako konta połączone).
