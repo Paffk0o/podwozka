@@ -73,7 +73,7 @@ Zasady: punkty po kolei, mały PR na punkt, merge po zielonym CI. Azure: tylko g
 ## Etap 4 — wygląd z Figmy
 
 - [x] Motyw z Figmy w core (jasny/ciemny) — #75
-- [ ] Ekrany pasażera
+- [x] Ekrany pasażera — #76
 - [ ] Ekrany kierowcy
 - [ ] Panel admina
 - [ ] Zrzuty przed/po, README i demo.md

@@ -135,3 +135,29 @@ Wylogowanie kierowcy wysyła `DELETE /me/device-tokens/{token}` → 204.
 Nie sprawdzono na żywo: iOS (brak klucza APNs i konta Apple Developer), push na stagingu (wymaga `azd provision`
 z `FIREBASE_CREDENTIALS_JSON_BASE64`), APK z `release-apk.yml` w CI, przypomnienia o rezerwacji (pokryte testami),
 usuwanie nieważnego tokenu po odpowiedzi FCM (pokryte testem z fake’owym SDK).
+
+## Etap 4 — wygląd z Figmy: pasażer (po)
+
+Zrzuty z jednego emulatora (Pixel, Android 16, cold boot), debug APK aplikacji Pasażer z gałęzi `feat/ui-passenger`,
+lokalny backend (`docker compose`). Drugą stronę kursu prowadził skrypt przez API (wzorem `scripts/demo_flow.py`).
+Zrzuty „przed” to pliki z etapów 2 i 3 (wygląd domyślny Material 3), numery 02–26 i 41–45.
+
+| # | Ekran | Opis | Przed |
+|---|---|---|---|
+| 46a | Logowanie | Logo, tytuł, opis, przycisk w kształcie pigułki — [46](46-pasazer-logowanie.jpg), ciemny: [46](46-pasazer-ciemny-logowanie.jpg) | brak (ekran nie był wcześniej zrzucany) |
+| 46b | Wyszukiwanie miejsca | Nagłówek „Dokąd?”, pole z etykietą nad ramką, wyniki jako lista — [46](46-pasazer-wyszukiwanie.jpg) | [03](03-pasazer-wybor-celu.jpg) |
+| 46c | Mapa i wycena | Piny, trasa, przełącznik „Teraz / Na później”, karta ceny „Cena stała” — [46](46-pasazer-mapa-wycena.jpg) | [04](04-pasazer-wycena.jpg) |
+| 46d | Wybór płatności | Gotówka / Karta / BLIK jako karty z przyciskami radio — [46](46-pasazer-wybor-platnosci.jpg) | [19](19-pasazer-wybor-metody.jpg) |
+| 46e | Szukamy kierowcy | Plakietka statusu, pasek postępu, karta przejazdu, „Anuluj przejazd” — [46](46-pasazer-szukanie-kierowcy.jpg) | [05](05-pasazer-szukamy-kierowcy.jpg) |
+| 46f | Kierowca przyjął | Karta kierowcy z inicjałami, oceną i tablicą — [46](46-pasazer-kierowca-przyjal.jpg) | [07](07-pasazer-kierowca-przyjal.jpg) |
+| 46g | Kierowca w drodze | Pin kierowcy na mapie, ETA — [46](46-pasazer-kierowca-w-drodze.jpg) | [09](09-pasazer-eta-kierowcy.jpg) |
+| 46h | Kierowca na miejscu | [46](46-pasazer-kierowca-na-miejscu.jpg) | [11](11-pasazer-kierowca-czeka.jpg) |
+| 46i | W drodze | [46](46-pasazer-w-trasie.jpg) | [13](13-pasazer-w-drodze.jpg) |
+| 46j | Kurs zakończony | „Do zapłaty”, ocena kierowcy — [46](46-pasazer-kurs-zakonczony.jpg) | [15](15-pasazer-podsumowanie.jpg) |
+| 46k | Ocena | Gwiazdki, komentarz, „Wyślij ocenę” — [46](46-pasazer-ocena.jpg) | [16](16-pasazer-ocena-kierowcy.jpg) |
+| 46l | Historia | Lista kart z plakietkami statusu — [46](46-pasazer-historia.jpg) | brak |
+| 46m | Szczegóły przejazdu | [46](46-pasazer-szczegoly-przejazdu.jpg), ciemny: [46](46-pasazer-ciemny-szczegoly.jpg) | brak |
+| 46n | Ciemny motyw | Ekran zamawiania — [46](46-pasazer-ciemny-mapa.jpg) | brak |
+
+Nie sprawdzono na żywo: arkusz płatności Stripe (natywny, bez zmian), pusta historia, stany błędów (pokryte testami
+widgetów), profil i formularz logowania w przeglądarce (Keycloak).
