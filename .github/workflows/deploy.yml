@@ -34,7 +34,7 @@ jobs:
       AZURE_ENV_NAME: ${{ vars.AZURE_ENV_NAME }}
       AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Exactly the commit CI has tested.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
