@@ -44,7 +44,7 @@ jobs:
 
       # Azure CLI login (used by the postdeploy hook) as the user-assigned managed identity
       # id-podwozka-github; its federated credential trusts only refs/heads/main of this repo.
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
