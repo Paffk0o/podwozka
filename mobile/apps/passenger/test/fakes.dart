@@ -179,6 +179,7 @@ class FakePassengerRepository implements PassengerRepository {
 }
 
 class FakeLocationService implements LocationService {
+  final opened = <String>[];
   LocationAccess access = LocationAccess.granted;
   LocationFix? fix = const LocationFix(lat: 49.9837, lng: 20.0553);
 
@@ -192,7 +193,14 @@ class FakeLocationService implements LocationService {
   Stream<LocationFix> watch({bool driverOnline = false}) => const Stream.empty();
 
   @override
-  Future<void> openSettings() async {}
+  Future<void> openSettings() async {
+    opened.add('app');
+  }
+
+  @override
+  Future<void> openLocationSettings() async {
+    opened.add('location');
+  }
 }
 
 /// Socket transport the test can drive (server frames in, app frames recorded).

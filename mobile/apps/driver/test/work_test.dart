@@ -11,6 +11,8 @@ import 'package:podwozka_driver/features/work/ui/work_screen.dart';
 
 import 'work_fakes.dart';
 
+final _beforeLogout = FutureProvider<void>((ref) => goOfflineBeforeLogout(ref));
+
 void main() {
   group('ride flow', () {
     test('one button per stage, in the backend order', () {
@@ -191,6 +193,37 @@ void main() {
       );
       expect(repo.calls, isEmpty);
       expect(location.watchers, 0);
+    });
+
+    test('logout of an online driver sets availability to offline first', () async {
+      await start();
+      await controller().goOnline();
+      repo.calls.clear();
+
+      await container.read(_beforeLogout.future);
+
+      expect(repo.calls, ['online:false']);
+      expect(container.read(locationPublisherProvider).isRunning, isFalse);
+      expect(repo.online, isFalse);
+    });
+
+    test('logout of an offline driver does not touch availability', () async {
+      await start();
+      await container.read(_beforeLogout.future);
+      expect(repo.calls, isEmpty);
+    });
+
+    test('the refusal of location carries its reason (for „Otwórz ustawienia”)', () async {
+      location.access = LocationAccess.serviceDisabled;
+      await start();
+      await expectLater(
+        controller().goOnline(),
+        throwsA(
+          isA<GoOnlineException>()
+              .having((e) => e.access, 'access', LocationAccess.serviceDisabled)
+              .having((e) => e.access!.needsSettings, 'needsSettings', isTrue),
+        ),
+      );
     });
 
     test('GPS switched off while online → offline with a Polish reason, service stopped', () async {

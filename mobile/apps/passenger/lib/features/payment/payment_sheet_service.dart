@@ -145,11 +145,7 @@ bool paymentNotConfirmed(Ride ride) {
       ride.acceptedAt != null) {
     return false;
   }
-  const neverConfirmed = {
-    PaymentStatus.pending,
-    PaymentStatus.failed,
-    PaymentStatus.cancelled,
-  };
+  const neverConfirmed = {PaymentStatus.pending, PaymentStatus.failed, PaymentStatus.cancelled};
   final cancelledAt = ride.cancelledAt;
   return neverConfirmed.contains(ride.paymentStatus) &&
       cancelledAt != null &&
