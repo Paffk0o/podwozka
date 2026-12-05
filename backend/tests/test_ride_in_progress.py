@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -9,6 +9,7 @@ from app.common.schemas import GeoPoint
 from app.core.db import get_sessionmaker
 from app.modules.dispatch import presence
 from app.modules.earnings.models import LedgerEntry
+from app.modules.earnings.service import LOCAL_TZ
 from app.modules.rides.models import Ride, RideEvent
 from tests.conftest import NIEPOLOMICE, TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now, region_id
@@ -96,7 +97,7 @@ async def test_full_ride_with_cash_and_earnings(
     again = await client.post(f"/drivers/me/rides/{ride['id']}/cash-collected", headers=headers)
     assert again.status_code == 200  # idempotent
 
-    today = date.today().isoformat()
+    today = datetime.now(LOCAL_TZ).date().isoformat()  # earnings days are local (Warsaw)
     earnings = (
         await client.get(f"/drivers/me/earnings?date_from={today}&date_to={today}", headers=headers)
     ).json()
