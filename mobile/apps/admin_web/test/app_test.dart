@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
@@ -76,7 +75,7 @@ void main() {
     await pumpAdminApp(tester, signedIn: tokensWith(), repository: repo);
 
     expect(find.text('Problem po stronie serwera. Spróbuj za chwilę.'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Spróbuj ponownie'));
+    await tester.tap(find.text('Spróbuj ponownie'));
     await tester.pumpAndSettle();
     expect(find.text('Piotr Nowak'), findsOneWidget);
   });

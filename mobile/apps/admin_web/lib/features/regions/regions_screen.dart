@@ -34,7 +34,7 @@ class RegionsScreen extends ConsumerWidget {
                   value: ref.watch(regionsProvider),
                   onRetry: () => ref.invalidate(regionsProvider),
                   data: (regions) => regions.isEmpty
-                      ? const Center(child: Text('Brak gmin.'))
+                      ? const StateView.empty(message: 'Brak gmin.', icon: Icons.map_outlined)
                       : ListView(
                           children: [
                             for (final region in regions)
@@ -57,7 +57,10 @@ class RegionsScreen extends ConsumerWidget {
               const VerticalDivider(width: 1),
               Expanded(
                 child: selected == null
-                    ? const Center(child: Text('Wybierz gminę, aby zobaczyć cennik.'))
+                    ? const StateView.empty(
+                        message: 'Wybierz gminę, aby zobaczyć cennik.',
+                        icon: Icons.map_outlined,
+                      )
                     : TariffsPanel(regionId: selected),
               ),
             ],
@@ -84,21 +87,27 @@ class TariffsPanel extends ConsumerWidget {
       final active = activeTariff(tariffs, now ?? DateTime.now());
       final theme = Theme.of(context);
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.lg),
         children: [
           Text(ref.watch(regionNameProvider(regionId)), style: theme.textTheme.titleLarge),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.md),
           Text('Aktywny cennik', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.xs),
           if (active == null)
-            const Text('Gmina nie ma obowiązującego cennika — zamówienia nie są możliwe.')
+            const InlineMessage(
+              'Gmina nie ma obowiązującego cennika — zamówienia nie są możliwe.',
+              kind: InlineMessageKind.error,
+            )
           else
             Card(
-              child: Padding(padding: const EdgeInsets.all(16), child: _TariffDetails(active)),
+              child: Padding(
+                padding: const EdgeInsets.all(Space.md),
+                child: _TariffDetails(active),
+              ),
             ),
-          const SizedBox(height: 24),
+          const SizedBox(height: Space.lg),
           Text('Wersje cennika', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.xs),
           if (tariffs.isEmpty) const Text('Brak wersji.'),
           for (final tariff in tariffs)
             ListTile(

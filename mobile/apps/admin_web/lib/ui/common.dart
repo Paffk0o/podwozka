@@ -15,18 +15,9 @@ class AsyncBody<T> extends StatelessWidget {
     final current = value;
     if (current.hasValue) return data(current.requireValue);
     if (current.hasError) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(apiErrorMessage(current.error!), textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: const Text('Spróbuj ponownie')),
-          ],
-        ),
-      );
+      return StateView.error(message: apiErrorMessage(current.error!), onRetry: onRetry);
     }
-    return const Center(child: CircularProgressIndicator());
+    return const StateView.loading();
   }
 }
 
@@ -39,7 +30,7 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+    padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.sm),
     child: Row(
       children: [
         Expanded(child: Text(title, style: Theme.of(context).textTheme.headlineSmall)),
@@ -96,13 +87,16 @@ class InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
+    padding: const EdgeInsets.symmetric(vertical: Space.xxs),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: 180,
-          child: Text(label, style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+          child: Text(
+            label,
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
         ),
         Expanded(child: SelectableText(value)),
       ],
