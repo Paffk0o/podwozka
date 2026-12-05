@@ -166,6 +166,7 @@ class PodwozkaSocket {
       token = await _tokenProvider(forceRefresh: _forceRefresh);
       _forceRefresh = false;
     } on SessionExpiredException {
+      if (generation != _generation) return; // a newer connection owns the state
       _running = false;
       _setState(WsConnectionState.disconnected);
       return;
@@ -241,7 +242,8 @@ class PodwozkaSocket {
   }
 
   void _scheduleReconnect(int generation) {
-    if (!_running) return;
+    // A stale connection (closed, stopped or replaced meanwhile) must not schedule anything.
+    if (!_running || generation != _generation) return;
     final delay = _forceRefresh && _failedAttempts == 0
         ? Duration.zero
         : backoff[_failedAttempts.clamp(0, backoff.length - 1)];
@@ -249,7 +251,7 @@ class PodwozkaSocket {
     _setState(WsConnectionState.waitingToReconnect);
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () {
-      if (_running) unawaited(_open());
+      if (_running && generation == _generation) unawaited(_open());
     });
   }
 
