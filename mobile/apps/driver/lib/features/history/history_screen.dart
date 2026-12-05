@@ -4,6 +4,7 @@ import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
 import '../board/board_repository.dart';
+import '../work/ui/work_screen.dart' show paymentLabel;
 
 class DriverHistory {
   const DriverHistory({this.items = const [], this.total, this.loadingMore = false});
@@ -62,8 +63,8 @@ class DriverHistoryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final history = ref.watch(driverHistoryProvider);
     return switch (history) {
-      AsyncData(:final value) when value.items.isEmpty => const Center(
-        child: Text('Nie masz jeszcze kursów.'),
+      AsyncData(:final value) when value.items.isEmpty => const StateView.empty(
+        message: 'Nie masz jeszcze kursów.',
       ),
       AsyncData(:final value) => RefreshIndicator(
         onRefresh: () => ref.refresh(driverHistoryProvider.future),
@@ -73,45 +74,34 @@ class DriverHistoryScreen extends ConsumerWidget {
             return false;
           },
           child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, Space.md),
             itemCount: value.items.length + (value.loadingMore ? 1 : 0),
-            separatorBuilder: (_, _) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const SizedBox(height: Space.sm),
             itemBuilder: (context, i) {
               if (i >= value.items.length) {
                 return const Padding(
-                  padding: EdgeInsets.all(16),
+                  padding: EdgeInsets.all(Space.md),
                   child: Center(child: CircularProgressIndicator()),
                 );
               }
               final ride = value.items[i];
-              return ListTile(
-                title: Text(
-                  '${ride.pickup.address} → ${ride.destination.address}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${formatDateTime(ride.completedAt ?? ride.scheduledAt ?? ride.requestedAt)} · '
-                  '${driverRideStatusLabel(ride.status)}',
-                ),
-                trailing: Text(formatMoney(ride.price)),
+              return RideCard(
+                header: formatDateTime(ride.completedAt ?? ride.scheduledAt ?? ride.requestedAt),
+                status: RideStatusChip(ride.status, label: driverRideStatusLabel(ride.status)),
+                pickup: ride.pickup.address,
+                destination: ride.destination.address,
+                meta: '${paymentLabel(ride.paymentMethod)} · ${formatDistance(ride.distanceM)}',
+                price: formatMoney(ride.price),
               );
             },
           ),
         ),
       ),
-      AsyncError(:final error) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(apiErrorMessage(error)),
-            TextButton(
-              onPressed: () => ref.invalidate(driverHistoryProvider),
-              child: const Text('Spróbuj ponownie'),
-            ),
-          ],
-        ),
+      AsyncError(:final error) => StateView.error(
+        message: apiErrorMessage(error),
+        onRetry: () => ref.invalidate(driverHistoryProvider),
       ),
-      _ => const Center(child: CircularProgressIndicator()),
+      _ => const StateView.loading(),
     };
   }
 }

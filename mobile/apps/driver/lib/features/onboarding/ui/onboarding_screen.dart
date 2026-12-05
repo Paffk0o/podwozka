@@ -26,23 +26,11 @@ class OnboardingScreen extends ConsumerWidget {
       ),
       body: switch (onboarding) {
         AsyncData(:final value) => _Body(state: value),
-        AsyncError(:final error) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(apiErrorMessage(error), textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () => ref.invalidate(onboardingProvider),
-                  child: const Text('Spróbuj ponownie'),
-                ),
-              ],
-            ),
-          ),
+        AsyncError(:final error) => StateView.error(
+          message: apiErrorMessage(error),
+          onRetry: () => ref.invalidate(onboardingProvider),
         ),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const StateView.loading(),
       },
     );
   }
@@ -70,73 +58,121 @@ class _Body extends ConsumerWidget {
     final editable = isEditable(profile);
     final controller = ref.read(onboardingProvider.notifier);
     final theme = Theme.of(context);
+    final missing = profile == null ? const <DocumentType>[] : missingDocuments(profile);
     return RefreshIndicator(
       onRefresh: controller.refreshStatus,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card.filled(
-            child: ListTile(
-              leading: Icon(switch (profile?.status) {
-                DriverStatus.pending => Icons.hourglass_top,
-                DriverStatus.rejected => Icons.error_outline,
-                DriverStatus.suspended => Icons.block,
-                DriverStatus.approved => Icons.verified,
-                _ => Icons.badge_outlined,
-              }),
-              title: Text(status.title, style: theme.textTheme.titleMedium),
-              subtitle: Text(status.body),
-            ),
-          ),
-          const SizedBox(height: 16),
-          _VehicleForm(
-            profile: profile,
-            enabled: editable && !state.saving,
-            onSave: (regionId, vehicle) => _run(
-              context,
-              () => controller.saveApplication(regionId: regionId, vehicle: vehicle),
-              done: 'Zapisano dane auta i gminę.',
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text('Dokumenty', style: theme.textTheme.titleMedium),
-          if (profile == null)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('Najpierw zapisz dane auta — potem dodasz zdjęcia dokumentów.'),
-            ),
-          for (final type in requiredDocuments)
-            _DocumentTile(
-              type: type,
-              document: latestDocuments(profile)[type],
-              upload: state.uploads[type],
-              enabled: profile != null && editable,
-              onPick: (source) => _run(context, () => controller.addDocument(type, source)),
-            ),
-          const SizedBox(height: 24),
-          if (editable)
-            FilledButton(
-              onPressed: canSubmit(profile) && !state.saving
-                  ? () => _run(context, controller.submit, done: 'Wniosek wysłany do weryfikacji.')
-                  : null,
-              child: const Text('Wyślij wniosek'),
-            )
-          else
-            OutlinedButton.icon(
-              onPressed: () => _run(context, controller.refreshStatus),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Sprawdź status'),
-            ),
-          if (editable && profile != null && missingDocuments(profile).isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                'Brakuje: ${missingDocuments(profile).map(documentLabel).join(', ')}.',
-                style: theme.textTheme.bodySmall,
-                textAlign: TextAlign.center,
+      // A short form: everything is built at once (no lazy list), so state stays findable.
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _StatusCard(status: status, driverStatus: profile?.status),
+            const SizedBox(height: Space.md),
+            Text('Dane auta', style: theme.textTheme.titleLarge),
+            const SizedBox(height: Space.sm),
+            _VehicleForm(
+              profile: profile,
+              enabled: editable && !state.saving,
+              onSave: (regionId, vehicle) => _run(
+                context,
+                () => controller.saveApplication(regionId: regionId, vehicle: vehicle),
+                done: 'Zapisano dane auta i gminę.',
               ),
             ),
-        ],
+            const SizedBox(height: Space.lg),
+            Text('Dokumenty', style: theme.textTheme.titleLarge),
+            if (profile == null) ...[
+              const SizedBox(height: Space.xs),
+              const InlineMessage('Najpierw zapisz dane auta — potem dodasz zdjęcia dokumentów.'),
+            ],
+            for (final type in requiredDocuments)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.sm),
+                child: _DocumentTile(
+                  type: type,
+                  document: latestDocuments(profile)[type],
+                  upload: state.uploads[type],
+                  enabled: profile != null && editable,
+                  onPick: (source) => _run(context, () => controller.addDocument(type, source)),
+                ),
+              ),
+            const SizedBox(height: Space.lg),
+            if (editable && missing.isNotEmpty) ...[
+              InlineMessage(
+                'Brakuje: ${missing.map(documentLabel).join(', ')}.',
+                kind: InlineMessageKind.error,
+              ),
+              const SizedBox(height: Space.sm),
+            ],
+            if (editable)
+              FilledButton(
+                onPressed: canSubmit(profile) && !state.saving
+                    ? () =>
+                          _run(context, controller.submit, done: 'Wniosek wysłany do weryfikacji.')
+                    : null,
+                child: const Text('Wyślij wniosek'),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: () => _run(context, controller.refreshStatus),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Sprawdź status'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Application status banner: icon, title and explanation in the colour of the state.
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({required this.status, required this.driverStatus});
+
+  final ({String title, String body}) status;
+  final DriverStatus? driverStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final (background, foreground) = switch (driverStatus) {
+      DriverStatus.rejected ||
+      DriverStatus.suspended => (scheme.errorContainer, scheme.onErrorContainer),
+      DriverStatus.approved => (scheme.secondaryContainer, scheme.onSecondaryContainer),
+      _ => (scheme.tertiaryContainer, scheme.onTertiaryContainer),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(Radii.md)),
+      child: Padding(
+        padding: const EdgeInsets.all(Space.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(switch (driverStatus) {
+              DriverStatus.pending => Icons.hourglass_top,
+              DriverStatus.rejected => Icons.error_outline,
+              DriverStatus.suspended => Icons.block,
+              DriverStatus.approved => Icons.verified,
+              _ => Icons.badge_outlined,
+            }, color: foreground),
+            const SizedBox(width: Space.xs),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    status.title,
+                    style: theme.textTheme.titleMedium?.copyWith(color: foreground),
+                  ),
+                  Text(status.body, style: theme.textTheme.bodyMedium?.copyWith(color: foreground)),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -193,9 +229,9 @@ class _VehicleFormState extends ConsumerState<_VehicleForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DropdownButtonFormField<String>(
+          PodwozkaDropdownField<String>(
+            label: 'Gmina, w której jeździsz',
             initialValue: _regionId,
-            decoration: const InputDecoration(labelText: 'Gmina, w której jeździsz'),
             items: [
               for (final region in regions.value ?? const <Region>[])
                 DropdownMenuItem(value: region.id, child: Text(region.name)),
@@ -203,65 +239,50 @@ class _VehicleFormState extends ConsumerState<_VehicleForm> {
             onChanged: enabled ? (value) => setState(() => _regionId = value) : null,
             validator: (value) => value == null ? 'Wybierz gminę.' : null,
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _make,
-                  enabled: enabled,
-                  decoration: const InputDecoration(labelText: 'Marka', hintText: 'Skoda'),
-                  textCapitalization: TextCapitalization.words,
-                  validator: (v) => requiredText(v, 'markę'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  controller: _model,
-                  enabled: enabled,
-                  decoration: const InputDecoration(labelText: 'Model', hintText: 'Octavia'),
-                  textCapitalization: TextCapitalization.words,
-                  validator: (v) => requiredText(v, 'model'),
-                ),
-              ),
-            ],
+          const SizedBox(height: Space.sm),
+          PodwozkaTextField(
+            label: 'Marka',
+            controller: _make,
+            enabled: enabled,
+            hint: 'Skoda',
+            textCapitalization: TextCapitalization.words,
+            validator: (v) => requiredText(v, 'markę'),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _color,
-                  enabled: enabled,
-                  decoration: const InputDecoration(labelText: 'Kolor', hintText: 'szary'),
-                  validator: (v) => requiredText(v, 'kolor'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  controller: _plate,
-                  enabled: enabled,
-                  decoration: const InputDecoration(
-                    labelText: 'Nr rejestracyjny',
-                    hintText: 'KWI 12345',
-                  ),
-                  textCapitalization: TextCapitalization.characters,
-                  validator: validatePlate,
-                ),
-              ),
-            ],
+          const SizedBox(height: Space.sm),
+          PodwozkaTextField(
+            label: 'Model',
+            controller: _model,
+            enabled: enabled,
+            hint: 'Octavia',
+            textCapitalization: TextCapitalization.words,
+            validator: (v) => requiredText(v, 'model'),
           ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int>(
+          const SizedBox(height: Space.sm),
+          PodwozkaTextField(
+            label: 'Kolor',
+            controller: _color,
+            enabled: enabled,
+            hint: 'szary',
+            validator: (v) => requiredText(v, 'kolor'),
+          ),
+          const SizedBox(height: Space.sm),
+          PodwozkaTextField(
+            label: 'Nr rejestracyjny',
+            controller: _plate,
+            enabled: enabled,
+            hint: 'KWI 12345',
+            textCapitalization: TextCapitalization.characters,
+            validator: validatePlate,
+          ),
+          const SizedBox(height: Space.sm),
+          PodwozkaDropdownField<int>(
+            label: 'Miejsca dla pasażerów',
             initialValue: _seats,
-            decoration: const InputDecoration(labelText: 'Miejsca dla pasażerów'),
             items: [for (var n = 1; n <= 8; n++) DropdownMenuItem(value: n, child: Text('$n'))],
             onChanged: enabled ? (value) => setState(() => _seats = value ?? 4) : null,
           ),
           if (enabled) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.sm),
             FilledButton.tonal(
               onPressed: _save,
               child: Text(
@@ -292,46 +313,41 @@ class _DocumentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final scheme = Theme.of(context).colorScheme;
     final upload = this.upload;
     final doc = document;
-    final (icon, color, status) = switch (doc?.status) {
-      _ when upload != null && upload.inProgress => (
-        Icons.cloud_upload,
-        theme.colorScheme.primary,
-        'Wysyłanie…',
-      ),
-      _ when upload?.error != null => (Icons.error, theme.colorScheme.error, upload!.error!),
-      DocumentStatus.accepted => (Icons.verified, Colors.green.shade700, 'Zaakceptowany'),
-      DocumentStatus.uploaded => (Icons.check_circle, Colors.green.shade700, 'Dodany'),
+    final (rowStatus, label) = switch (doc?.status) {
+      _ when upload != null && upload.inProgress => (DocumentRowStatus.uploading, 'Wysyłanie…'),
+      _ when upload?.error != null => (DocumentRowStatus.problem, upload!.error!),
+      DocumentStatus.accepted => (DocumentRowStatus.accepted, 'Zaakceptowany'),
+      DocumentStatus.uploaded => (DocumentRowStatus.added, 'Dodany'),
       DocumentStatus.rejected => (
-        Icons.error,
-        theme.colorScheme.error,
+        DocumentRowStatus.problem,
         'Odrzucony${doc?.reviewComment == null ? '' : ': ${doc!.reviewComment}'} — dodaj ponownie',
       ),
-      _ => (Icons.radio_button_unchecked, theme.colorScheme.outline, documentHint(type)),
+      _ => (DocumentRowStatus.missing, 'Brakuje'),
     };
-    return Column(
-      children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(icon, color: color),
-          title: Text(documentLabel(type)),
-          subtitle: Text(status),
-          trailing: enabled && !(upload?.inProgress ?? false)
-              ? PopupMenuButton<PickSource>(
-                  tooltip: 'Dodaj zdjęcie: ${documentLabel(type)}',
-                  icon: Icon(isDocumentDone(doc) ? Icons.replay : Icons.add_a_photo),
-                  onSelected: onPick,
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: PickSource.camera, child: Text('Zrób zdjęcie')),
-                    PopupMenuItem(value: PickSource.gallery, child: Text('Wybierz z galerii')),
-                  ],
-                )
-              : null,
-        ),
-        if (upload != null && upload.inProgress) LinearProgressIndicator(value: upload.progress),
-      ],
+    return DocumentRow(
+      title: documentLabel(type),
+      hint: documentHint(type),
+      status: rowStatus,
+      statusLabel: label,
+      progress: upload?.progress,
+      trailing: enabled && !(upload?.inProgress ?? false)
+          ? PopupMenuButton<PickSource>(
+              tooltip: 'Dodaj zdjęcie: ${documentLabel(type)}',
+              icon: Icon(isDocumentDone(doc) ? Icons.replay : Icons.add_a_photo),
+              style: IconButton.styleFrom(
+                backgroundColor: scheme.secondaryContainer,
+                foregroundColor: scheme.onSecondaryContainer,
+              ),
+              onSelected: onPick,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: PickSource.camera, child: Text('Zrób zdjęcie')),
+                PopupMenuItem(value: PickSource.gallery, child: Text('Wybierz z galerii')),
+              ],
+            )
+          : null,
     );
   }
 }

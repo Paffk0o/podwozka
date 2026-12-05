@@ -23,6 +23,7 @@ export 'src/providers.dart';
 export 'src/push/push_messaging.dart';
 export 'src/push/push_service.dart';
 export 'src/ui/auth_router.dart';
+export 'src/ui/components/driver_components.dart';
 export 'src/ui/components/form_components.dart';
 export 'src/ui/components/messages.dart';
 export 'src/ui/components/ride_components.dart';

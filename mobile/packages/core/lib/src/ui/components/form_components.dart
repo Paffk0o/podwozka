@@ -24,10 +24,12 @@ class PodwozkaTextField extends StatefulWidget {
     this.maxLines = 1,
     this.suffixIcon,
     this.inputFormatters,
+    this.enabled = true,
     super.key,
   });
 
   final String label;
+  final bool enabled;
   final TextEditingController? controller;
   final String? hint;
   final String? prefixText;
@@ -81,6 +83,7 @@ class _PodwozkaTextFieldState extends State<PodwozkaTextField> {
         TextFormField(
           controller: widget.controller,
           focusNode: _focus,
+          enabled: widget.enabled,
           autofocus: widget.autofocus,
           keyboardType: widget.keyboardType,
           textCapitalization: widget.textCapitalization,
@@ -101,6 +104,48 @@ class _PodwozkaTextFieldState extends State<PodwozkaTextField> {
             helperMaxLines: 3,
             helperStyle: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Drop-down with the label above the box, same look as [PodwozkaTextField].
+class PodwozkaDropdownField<T> extends StatelessWidget {
+  const PodwozkaDropdownField({
+    required this.label,
+    required this.items,
+    required this.onChanged,
+    this.initialValue,
+    this.validator,
+    super.key,
+  });
+
+  final String label;
+  final T? initialValue;
+  final List<DropdownMenuItem<T>> items;
+
+  /// null disables the field.
+  final ValueChanged<T?>? onChanged;
+  final FormFieldValidator<T>? validator;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 6),
+        DropdownButtonFormField<T>(
+          initialValue: initialValue,
+          items: items,
+          onChanged: onChanged,
+          validator: validator,
+          style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurface),
         ),
       ],
     );
@@ -276,10 +321,12 @@ class PaymentOption extends StatelessWidget {
 
 /// One option of a [PillSegmentedControl].
 class PillSegment<T> {
-  const PillSegment({required this.value, required this.icon, required this.label});
+  const PillSegment({required this.value, required this.label, this.icon});
 
   final T value;
-  final IconData icon;
+
+  /// Optional leading icon (the earnings switch has none).
+  final IconData? icon;
   final String label;
 }
 
@@ -327,14 +374,16 @@ class PillSegmentedControl<T> extends StatelessWidget {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(
-                                segment.icon,
-                                size: 20,
-                                color: segment.value == selected
-                                    ? scheme.onPrimary
-                                    : scheme.onSurface,
-                              ),
-                              const SizedBox(width: Space.xs),
+                              if (segment.icon != null) ...[
+                                Icon(
+                                  segment.icon,
+                                  size: 20,
+                                  color: segment.value == selected
+                                      ? scheme.onPrimary
+                                      : scheme.onSurface,
+                                ),
+                                const SizedBox(width: Space.xs),
+                              ],
                               Flexible(
                                 child: Text(
                                   segment.label,

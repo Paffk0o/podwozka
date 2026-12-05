@@ -49,9 +49,6 @@ final myReservationsProvider = FutureProvider<List<Ride>>((ref) async {
   return mine..sort(byPickupTime);
 });
 
-/// The app theme makes buttons full-width (`Size.fromHeight`) — not allowed inside a Row.
-final _compact = ButtonStyle(minimumSize: WidgetStateProperty.all(const Size(88, 40)));
-
 class BoardScreen extends ConsumerWidget {
   const BoardScreen({super.key});
 
@@ -102,6 +99,21 @@ class BoardScreen extends ConsumerWidget {
     });
   }
 
+  /// Board card; [mine] = already claimed by me („Oddaj” instead of „Przyjmij”).
+  Widget _card(Ride ride, {required bool mine, required VoidCallback onAction}) => Padding(
+    padding: const EdgeInsets.only(bottom: Space.sm),
+    child: ReservationCard(
+      when: '${formatDayShort(ride.scheduledAt!)} · ${formatTime(ride.scheduledAt!)}',
+      price: formatMoney(ride.price),
+      pickup: ride.pickup.address,
+      destination: ride.destination.address,
+      meta: '${formatDistance(ride.distanceM)} · ${paymentLabel(ride.paymentMethod)}',
+      actionLabel: mine ? 'Oddaj' : 'Przyjmij',
+      mine: mine,
+      onAction: onAction,
+    ),
+  );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final board = ref.watch(boardProvider);
@@ -115,51 +127,39 @@ class BoardScreen extends ConsumerWidget {
       child: ListView(
         // Pull-to-refresh also when the list is short.
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, Space.md),
         children: [
           if (mine.isNotEmpty) ...[
-            Text('Twoje rezerwacje', style: theme.textTheme.titleMedium),
+            Text('Twoje rezerwacje', style: theme.textTheme.titleLarge),
+            const SizedBox(height: Space.sm),
             for (final ride in mine)
-              _ReservationTile(
-                ride: ride,
-                trailing: TextButton(
-                  onPressed: () => _giveBack(context, ref, ride),
-                  child: const Text('Oddaj'),
-                ),
-              ),
-            const Divider(height: 32),
+              _card(ride, mine: true, onAction: () => _giveBack(context, ref, ride)),
+            const SizedBox(height: Space.xs),
           ],
-          Text('Giełda rezerwacji', style: theme.textTheme.titleMedium),
+          Text('Giełda rezerwacji', style: theme.textTheme.titleLarge),
+          const SizedBox(height: Space.xs),
           Text(
             'Kursy zamówione z wyprzedzeniem w Twojej gminie. Jeśli nikt ich nie przyjmie, 30 minut przed '
             'odbiorem trafią do zwykłego przydziału.',
-            style: theme.textTheme.bodySmall,
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.sm),
           switch (board) {
-            AsyncData(:final value) when value.isEmpty => const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text('Na giełdzie nie ma teraz rezerwacji.', textAlign: TextAlign.center),
+            AsyncData(:final value) when value.isEmpty => const InlineMessage(
+              'Na giełdzie nie ma teraz rezerwacji.',
             ),
             AsyncData(:final value) => Column(
               children: [
                 for (final ride in value)
-                  _ReservationTile(
-                    ride: ride,
-                    trailing: FilledButton.tonal(
-                      style: _compact,
-                      onPressed: () => _claim(context, ref, ride),
-                      child: const Text('Przyjmij'),
-                    ),
-                  ),
+                  _card(ride, mine: false, onAction: () => _claim(context, ref, ride)),
               ],
             ),
-            AsyncError(:final error) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Text(apiErrorMessage(error), textAlign: TextAlign.center),
+            AsyncError(:final error) => InlineMessage(
+              apiErrorMessage(error),
+              kind: InlineMessageKind.error,
             ),
             _ => const Padding(
-              padding: EdgeInsets.all(24),
+              padding: EdgeInsets.all(Space.lg),
               child: Center(child: CircularProgressIndicator()),
             ),
           },
@@ -167,41 +167,4 @@ class BoardScreen extends ConsumerWidget {
       ),
     );
   }
-}
-
-class _ReservationTile extends StatelessWidget {
-  const _ReservationTile({required this.ride, required this.trailing});
-
-  final Ride ride;
-  final Widget trailing;
-
-  @override
-  Widget build(BuildContext context) => Card.outlined(
-    margin: const EdgeInsets.symmetric(vertical: 4),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${formatDayShort(ride.scheduledAt!)}, ${formatTime(ride.scheduledAt!)}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                Text(ride.pickup.address, maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text('→ ${ride.destination.address}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(
-                  '${formatMoney(ride.price)} · ${formatDistance(ride.distanceM)} · ${paymentLabel(ride.paymentMethod)}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          trailing,
-        ],
-      ),
-    ),
-  );
 }

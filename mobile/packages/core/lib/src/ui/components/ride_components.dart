@@ -64,9 +64,12 @@ String passengerRideStatusLabel(RideStatus status) => switch (status) {
 
 /// [StatusChip] for a [RideStatus] (label from [passengerRideStatusLabel]).
 class RideStatusChip extends StatelessWidget {
-  const RideStatusChip(this.status, {super.key});
+  const RideStatusChip(this.status, {this.label, super.key});
 
   final RideStatus status;
+
+  /// Overrides [passengerRideStatusLabel] (the driver app words some statuses differently).
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +85,7 @@ class RideStatusChip extends StatelessWidget {
       RideStatus.cancelledByDriver => (Icons.close, StatusTone.error),
       RideStatus.noDriver => (Icons.error_outline, StatusTone.error),
     };
-    return StatusChip(label: passengerRideStatusLabel(status), icon: icon, tone: tone);
+    return StatusChip(label: label ?? passengerRideStatusLabel(status), icon: icon, tone: tone);
   }
 }
 
