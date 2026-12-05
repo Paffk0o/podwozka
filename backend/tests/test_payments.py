@@ -112,6 +112,13 @@ async def set_ride(ride_id: str, **values: Any) -> None:
         await session.commit()
 
 
+async def ride_and_payment_status(ride_id: str) -> tuple[str, str]:
+    async with get_sessionmaker()() as session:
+        ride = await session.get(Ride, ride_id)
+        assert ride is not None
+        return ride.status, ride.payment_status
+
+
 async def payment_row(ride_id: str) -> Payment:
     async with get_sessionmaker()() as session:
         return (
@@ -268,6 +275,53 @@ async def test_blik_driver_cancellation_refunds(
     )
     assert cancelled.status_code == 200
     assert gateway.actions() == ["refund"]
+
+
+async def test_driver_suspension_refunds_blik_and_releases_card_hold(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    admin_headers: dict[str, str],
+    make_token: TokenFactory,
+    gateway: FakePaymentGateway,
+) -> None:
+    await make_driver("d1")
+    headers = driver_headers(make_token, "d1")
+    paid = await order(client, passenger_headers, "blik")
+    await send(
+        client, intent_event("payment_intent.succeeded", paid["payment"]["payment_intent_id"])
+    )
+    offer = (await current(client, headers))["pending_offer"]
+    await client.post(f"/drivers/me/offers/{offer['id']}/accept", headers=headers)
+    held = await order(
+        client,
+        {"Authorization": "Bearer " + make_token(sub="passenger-2")},
+        "card",
+        scheduled_in=timedelta(hours=3),
+    )
+    await send(
+        client,
+        intent_event(
+            "payment_intent.amount_capturable_updated",
+            held["payment"]["payment_intent_id"],
+            amount=1,
+        ),
+    )
+    claimed = await client.post(
+        f"/drivers/me/scheduled-board/{held['ride']['id']}/claim", headers=headers
+    )
+    assert claimed.status_code == 200, claimed.text
+
+    response = await client.post(
+        "/admin/drivers/d1/suspend", headers=admin_headers, json={"reason": "Skargi"}
+    )
+    assert response.status_code == 200, response.text
+    # The ride "now" is cancelled without the passenger's fault: BLIK refunded in full.
+    assert (await ride_state(client, passenger_headers, paid["ride"]["id"]))["status"] == (
+        "cancelled_by_driver"
+    )
+    assert gateway.actions() == ["refund"]
+    # The reservation only changes its driver: the card hold stays for the next one.
+    assert (await ride_and_payment_status(held["ride"]["id"])) == ("scheduled", "authorized")
 
 
 async def test_passenger_cancel_releases_card_hold(

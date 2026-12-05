@@ -1,7 +1,8 @@
 """Driver documents in Azure Blob Storage (locally: Azurite), behind an interface.
 
-The apps upload files directly to Blob Storage with a short-lived, write-only SAS link; admins
-view them with a short-lived, read-only SAS link. The container is private.
+The apps upload files directly to Blob Storage with a short-lived, create-only SAS link (it can
+create the blob once, never overwrite it); admins view them with a short-lived, read-only SAS
+link. The container is private.
 """
 
 import asyncio
@@ -11,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Protocol
 
-from azure.core.exceptions import ResourceExistsError
+from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 from azure.storage.blob import BlobSasPermissions, BlobServiceClient, generate_blob_sas
 from fastapi import HTTPException, status
 
@@ -25,6 +26,12 @@ class SignedUpload:
     expires_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class StoredBlob:
+    size_bytes: int
+    content_type: str | None
+
+
 class StorageNotConfiguredError(Exception):
     pass
 
@@ -34,7 +41,11 @@ class DocumentStorage(Protocol):
 
     def view_url(self, path: str, ttl: timedelta) -> tuple[str, datetime]: ...
 
-    async def exists(self, path: str) -> bool: ...
+    async def stat(self, path: str) -> StoredBlob | None:
+        """Size and content type of an uploaded blob; None if nothing was uploaded."""
+        ...
+
+    async def delete(self, path: str) -> None: ...
 
     async def ensure_container(self) -> None: ...
 
@@ -68,7 +79,8 @@ class AzureBlobStorage:
 
     def upload_url(self, path: str, content_type: str, ttl: timedelta) -> SignedUpload:
         expires_at = datetime.now(UTC) + ttl
-        url = self._signed(path, BlobSasPermissions(create=True, write=True), expires_at)
+        # `create` only: a second PUT to the same link (overwriting the file) is refused.
+        url = self._signed(path, BlobSasPermissions(create=True), expires_at)
         headers = {"x-ms-blob-type": "BlockBlob", "Content-Type": content_type}
         return SignedUpload(url=url, headers=headers, expires_at=expires_at)
 
@@ -76,9 +88,18 @@ class AzureBlobStorage:
         expires_at = datetime.now(UTC) + ttl
         return self._signed(path, BlobSasPermissions(read=True), expires_at), expires_at
 
-    async def exists(self, path: str) -> bool:
+    async def stat(self, path: str) -> StoredBlob | None:
         blob = self._client.get_blob_client(self._container, path)
-        return bool(await asyncio.to_thread(blob.exists))
+        try:
+            props = await asyncio.to_thread(blob.get_blob_properties)
+        except ResourceNotFoundError:
+            return None
+        return StoredBlob(size_bytes=props.size, content_type=props.content_settings.content_type)
+
+    async def delete(self, path: str) -> None:
+        blob = self._client.get_blob_client(self._container, path)
+        with contextlib.suppress(ResourceNotFoundError):
+            await asyncio.to_thread(blob.delete_blob)
 
     async def ensure_container(self) -> None:
         """Create the private container on first use (once per process)."""

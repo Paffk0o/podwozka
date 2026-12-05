@@ -1,5 +1,6 @@
+import uuid
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -9,7 +10,8 @@ from app.core.db import get_sessionmaker
 from app.core.keycloak_admin import get_identity_admin_or_503
 from app.main import app
 from app.modules.drivers import service
-from app.modules.drivers.storage import get_storage_or_503
+from app.modules.drivers.models import DriverDocument as DocumentRow
+from app.modules.drivers.storage import StoredBlob, get_storage_or_503
 from app.modules.regions.models import Region
 from tests.conftest import TokenFactory, auth
 from tests.fakes import FakeIdentity, FakeStorage
@@ -145,6 +147,113 @@ async def test_reupload_replaces_previous_document(
     profile = (await client.get("/drivers/me", headers=applicant)).json()
     assert [d["id"] for d in profile["documents"]] == [second["id"]]
     assert first["id"] != second["id"]
+
+
+async def open_slot(
+    client: AsyncClient, headers: dict[str, str], doc_type: str = "driver_photo", **extra: Any
+) -> tuple[str, str]:
+    """A slot with the file not confirmed yet: (document_id, blob path)."""
+    body = {"type": doc_type, "content_type": "image/jpeg", "size_bytes": 1000, **extra}
+    slot = await client.post("/drivers/me/documents", headers=headers, json=body)
+    assert slot.status_code == 201, slot.text
+    path = slot.json()["upload_url"].removeprefix("https://blob.test/").split("?")[0]
+    return slot.json()["document_id"], path
+
+
+async def test_upload_link_is_short_lived(
+    client: AsyncClient, applicant: dict[str, str], storage: FakeStorage
+) -> None:
+    await apply(client, applicant)
+    slot = await client.post(
+        "/drivers/me/documents",
+        headers=applicant,
+        json={"type": "driver_photo", "content_type": "image/jpeg", "size_bytes": 10},
+    )
+    expires_at = datetime.fromisoformat(slot.json()["expires_at"])
+    assert expires_at - datetime.now(UTC) <= timedelta(minutes=5)
+
+
+async def test_documents_are_locked_once_the_application_is_sent(
+    client: AsyncClient,
+    applicant: dict[str, str],
+    storage: FakeStorage,
+    identity: FakeIdentity,
+    admin_headers: dict[str, str],
+) -> None:
+    await apply(client, applicant)
+    for doc_type in DOC_TYPES:
+        await upload(client, applicant, storage, doc_type)
+    # A slot opened while editing, used only after the application was submitted.
+    late_id, late_path = await open_slot(client, applicant, "driving_license")
+    submitted_profile = await client.post("/drivers/me/application/submit", headers=applicant)
+    assert submitted_profile.json()["status"] == "pending"
+    storage.uploaded.add(late_path)
+
+    pending = await client.post(f"/drivers/me/documents/{late_id}/complete", headers=applicant)
+    assert pending.status_code == 409
+    assert "wniosku w przygotowaniu" in pending.json()["detail"]
+
+    await client.post("/admin/drivers/applicant-1/approve", headers=admin_headers)
+    approved = await client.post(f"/drivers/me/documents/{late_id}/complete", headers=applicant)
+    assert approved.status_code == 409
+    profile = (await client.get("/drivers/me", headers=applicant)).json()
+    licences = [d for d in profile["documents"] if d["type"] == "driving_license"]
+    assert [d["status"] for d in licences] == ["accepted", "awaiting_upload"]
+
+
+async def test_confirming_again_after_submission_is_still_idempotent(
+    client: AsyncClient, applicant: dict[str, str], storage: FakeStorage
+) -> None:
+    await submitted(client, applicant, storage)
+    profile = (await client.get("/drivers/me", headers=applicant)).json()
+    doc = profile["documents"][0]
+    again = await client.post(f"/drivers/me/documents/{doc['id']}/complete", headers=applicant)
+    assert again.status_code == 200 and again.json()["status"] == "uploaded"
+
+
+@pytest.mark.parametrize(
+    ("blob", "message"),
+    [
+        (StoredBlob(size_bytes=11 * 1024 * 1024, content_type="image/jpeg"), "10 MB"),
+        (StoredBlob(size_bytes=0, content_type="image/jpeg"), "pusty"),
+        (StoredBlob(size_bytes=1000, content_type="text/html"), "image/jpeg"),
+        (StoredBlob(size_bytes=1000, content_type=None), "image/jpeg"),
+    ],
+)
+async def test_uploaded_file_is_checked(
+    client: AsyncClient,
+    applicant: dict[str, str],
+    storage: FakeStorage,
+    blob: StoredBlob,
+    message: str,
+) -> None:
+    await apply(client, applicant)
+    document_id, path = await open_slot(client, applicant)
+    storage.blobs[path] = blob
+
+    response = await client.post(f"/drivers/me/documents/{document_id}/complete", headers=applicant)
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+    assert storage.deleted == [path]  # the same link can upload a correct file
+    profile = (await client.get("/drivers/me", headers=applicant)).json()
+    assert [d["status"] for d in profile["documents"]] == ["awaiting_upload"]
+
+    storage.uploaded.add(path)
+    retried = await client.post(f"/drivers/me/documents/{document_id}/complete", headers=applicant)
+    assert retried.status_code == 200 and retried.json()["status"] == "uploaded"
+
+
+async def test_actual_file_size_is_stored(
+    client: AsyncClient, applicant: dict[str, str], storage: FakeStorage
+) -> None:
+    await apply(client, applicant)
+    document_id, path = await open_slot(client, applicant, size_bytes=5000)
+    storage.blobs[path] = StoredBlob(size_bytes=4321, content_type="image/jpeg")
+    done = await client.post(f"/drivers/me/documents/{document_id}/complete", headers=applicant)
+    assert done.status_code == 200
+    async with get_sessionmaker()() as session:
+        row = await session.get(DocumentRow, uuid.UUID(document_id))
+        assert row is not None and row.size_bytes == 4321
 
 
 async def test_application_validation(

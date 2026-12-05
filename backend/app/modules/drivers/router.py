@@ -94,7 +94,8 @@ async def create_document_upload(
     summary="Potwierdź, że plik został wysłany",
     responses={
         404: {"description": "Dokument nie istnieje"},
-        409: {"description": "Pliku nie ma jeszcze w magazynie"},
+        409: {"description": "Pliku nie ma jeszcze w magazynie / wniosek jest już wysłany"},
+        422: {"description": "Plik pusty, większy niż 10 MB albo innego typu niż zadeklarowany"},
         **STORAGE_UNAVAILABLE,
     },
 )

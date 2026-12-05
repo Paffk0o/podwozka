@@ -334,23 +334,27 @@ async def set_availability(session: AsyncSession, driver: ProfileRow, online: bo
     profile.online_changed_at = datetime.now(UTC)
     await session.commit()
     if not online:
-        await presence.go_offline(region_id, user_id)
-        pending = (
-            (
-                await session.execute(
-                    select(OfferRow.id).where(
-                        OfferRow.driver_id == user_id, OfferRow.status == PENDING
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        await session.rollback()
-        for offer_id in pending:
-            await decline_offer(session, user_id, offer_id)
+        await withdraw_driver(session, user_id, region_id)
     await session.refresh(profile)
     return profile
+
+
+async def withdraw_driver(session: AsyncSession, user_id: str, region_id: uuid.UUID) -> None:
+    """After the driver went offline or was suspended (already committed): off the map, and
+    every offer they were still deciding on moves to the next driver."""
+    await presence.go_offline(region_id, user_id)
+    pending = (
+        (
+            await session.execute(
+                select(OfferRow.id).where(OfferRow.driver_id == user_id, OfferRow.status == PENDING)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    await session.rollback()
+    for offer_id in pending:
+        await decline_offer(session, user_id, offer_id)
 
 
 async def offer_schema(session: AsyncSession, offer: OfferRow) -> RideOffer:
