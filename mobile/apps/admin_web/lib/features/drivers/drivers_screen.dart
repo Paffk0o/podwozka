@@ -27,8 +27,11 @@ class DriversScreen extends ConsumerWidget {
             onPressed: () => ref.invalidate(driversProvider),
           ),
         ),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: _StatusFilter()),
-        const SizedBox(height: 8),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: Space.lg),
+          child: _StatusFilter(),
+        ),
+        const SizedBox(height: Space.xs),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -37,7 +40,10 @@ class DriversScreen extends ConsumerWidget {
               const VerticalDivider(width: 1),
               Expanded(
                 child: selected == null
-                    ? const Center(child: Text('Wybierz wniosek z listy.'))
+                    ? const StateView.empty(
+                        message: 'Wybierz wniosek z listy.',
+                        icon: Icons.badge_outlined,
+                      )
                     : DriverDetails(userId: selected),
               ),
             ],
@@ -63,7 +69,7 @@ class _StatusFilter extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(driverStatusFilterProvider);
     return Wrap(
-      spacing: 8,
+      spacing: Space.xs,
       children: [
         for (final (status, label) in _options)
           ChoiceChip(
@@ -90,7 +96,10 @@ class _DriverList extends ConsumerWidget {
       onRetry: () => ref.invalidate(driversProvider),
       data: (page) {
         if (page.items.isEmpty) {
-          return const Center(child: Text('Brak wniosków o tym statusie.'));
+          return const StateView.empty(
+            message: 'Brak wniosków o tym statusie.',
+            icon: Icons.badge_outlined,
+          );
         }
         return ListView.separated(
           itemCount: page.items.length,
@@ -124,18 +133,14 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = switch (status) {
-      DriverStatus.pending => scheme.tertiaryContainer,
-      DriverStatus.approved => scheme.primaryContainer,
-      DriverStatus.rejected || DriverStatus.suspended => scheme.errorContainer,
-      DriverStatus.draft => scheme.surfaceContainerHighest,
+    final (icon, tone) = switch (status) {
+      DriverStatus.pending => (Icons.hourglass_empty, StatusTone.info),
+      DriverStatus.approved => (Icons.check, StatusTone.positive),
+      DriverStatus.rejected => (Icons.close, StatusTone.error),
+      DriverStatus.suspended => (Icons.block, StatusTone.error),
+      DriverStatus.draft => (Icons.edit_outlined, StatusTone.neutral),
     };
-    return Chip(
-      label: Text(driverStatusLabel(status)),
-      backgroundColor: color,
-      visualDensity: VisualDensity.compact,
-    );
+    return StatusChip(label: driverStatusLabel(status), icon: icon, tone: tone);
   }
 }
 
@@ -153,7 +158,7 @@ class DriverDetails extends ConsumerWidget {
       final vehicle = driver.vehicle;
       final reason = driver.rejectionReason;
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.lg),
         children: [
           Row(
             children: [
@@ -166,7 +171,7 @@ class DriverDetails extends ConsumerWidget {
               _StatusChip(driver.status),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.sm),
           InfoRow('E-mail', driver.email ?? '—'),
           InfoRow('Telefon', driver.phone ?? '—'),
           InfoRow('Gmina', ref.watch(regionNameProvider(driver.regionId))),
@@ -181,15 +186,15 @@ class DriverDetails extends ConsumerWidget {
             InfoRow('Zatwierdzono', formatDateTime(approved)),
           if (driver.ratingAvg case final rating?) InfoRow('Ocena', rating.toStringAsFixed(1)),
           if (reason != null) InfoRow('Powód decyzji', reason),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.md),
           _DecisionButtons(driver: driver),
-          const SizedBox(height: 24),
+          const SizedBox(height: Space.lg),
           Text('Dokumenty', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.xs),
           if (driver.documents.isEmpty) const Text('Kierowca nie dodał dokumentów.'),
           Wrap(
-            spacing: 16,
-            runSpacing: 16,
+            spacing: Space.md,
+            runSpacing: Space.md,
             children: [
               for (final document in driver.documents)
                 DocumentCard(userId: driver.userId, document: document),
@@ -257,7 +262,7 @@ class _DecisionButtonsState extends ConsumerState<_DecisionButtons> {
     if (allowed.isEmpty) return const SizedBox.shrink();
     final enabled = !_busy;
     return Wrap(
-      spacing: 12,
+      spacing: Space.sm,
       children: [
         if (allowed.contains(DriverDecision.approve))
           FilledButton.icon(
@@ -392,7 +397,7 @@ class DocumentCard extends ConsumerWidget {
                     ),
             ),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(Space.sm),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

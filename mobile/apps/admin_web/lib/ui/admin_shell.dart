@@ -36,7 +36,7 @@ class AdminShell extends ConsumerWidget {
             selectedIndex: index < 0 ? 0 : index,
             labelType: NavigationRailLabelType.all,
             leading: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: Space.md),
               child: Icon(
                 Icons.local_taxi_rounded,
                 size: 36,
@@ -47,13 +47,13 @@ class AdminShell extends ConsumerWidget {
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.only(bottom: Space.md),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (tokens.email case final email?)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.only(bottom: Space.xs),
                           child: Tooltip(
                             message: email,
                             child: const Icon(Icons.account_circle_outlined),
@@ -97,15 +97,15 @@ class NoAccessScreen extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.lock_outline, size: 56, color: Theme.of(context).colorScheme.error),
-            const SizedBox(height: 16),
+            const SizedBox(height: Space.md),
             Text('Brak uprawnień', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.xs),
             Text(
               'Konto ${email ?? ''} nie ma roli administratora. '
               'Zaloguj się kontem administratora gminy.',
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: Space.lg),
             FilledButton(
               onPressed: () => ref.read(authControllerProvider.notifier).logout(),
               child: const Text('Wyloguj'),

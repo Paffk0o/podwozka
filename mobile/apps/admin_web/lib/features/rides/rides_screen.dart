@@ -28,8 +28,11 @@ class RidesScreen extends ConsumerWidget {
             onPressed: () => ref.invalidate(ridesProvider),
           ),
         ),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: RideFilters()),
-        const SizedBox(height: 8),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: Space.lg),
+          child: RideFilters(),
+        ),
+        const SizedBox(height: Space.xs),
         Expanded(
           child: AsyncBody(
             value: ref.watch(ridesProvider),
@@ -39,11 +42,14 @@ class RidesScreen extends ConsumerWidget {
               children: [
                 Expanded(
                   child: page.items.isEmpty
-                      ? const Center(child: Text('Brak kursów dla wybranych filtrów.'))
+                      ? const StateView.empty(
+                          message: 'Brak kursów dla wybranych filtrów.',
+                          icon: Icons.local_taxi_outlined,
+                        )
                       : _RidesTable(rides: page.items),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: Space.md),
                   child: PaginationBar(
                     offset: query.offset,
                     limit: ridesPageSize,
@@ -72,8 +78,8 @@ class RideFilters extends ConsumerWidget {
     final to = filter.dateTo;
     final dayFormat = DateFormat('d.MM.yyyy', 'pl_PL');
     return Wrap(
-      spacing: 12,
-      runSpacing: 8,
+      spacing: Space.sm,
+      runSpacing: Space.xs,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SizedBox(
@@ -150,7 +156,7 @@ class _RidesTable extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => SingleChildScrollView(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    padding: const EdgeInsets.symmetric(horizontal: Space.md),
     child: SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: DataTable(
@@ -172,7 +178,7 @@ class _RidesTable extends ConsumerWidget {
               cells: [
                 DataCell(Text(formatDateTime(ride.requestedAt))),
                 DataCell(Text(ref.watch(regionNameProvider(ride.regionId)))),
-                DataCell(Text(rideStatusLabel(ride.status))),
+                DataCell(RideStatusChip(ride.status, label: rideStatusLabel(ride.status))),
                 DataCell(
                   SizedBox(
                     width: 280,
