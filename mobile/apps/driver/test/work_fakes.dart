@@ -77,13 +77,18 @@ class FakeWorkRepository implements WorkRepository {
   Ride? active;
   final calls = <String>[];
 
-  @override
-  Future<DriverCurrentState> current() async => DriverCurrentState(
+  /// When set, `GET /drivers/me/current` answers through it (a test can hold answers).
+  Future<DriverCurrentState> Function()? onCurrent;
+
+  DriverCurrentState snapshot() => DriverCurrentState(
     profile: profile(online: online),
     pendingOffer: offer,
     activeRide: active,
     nextScheduledRide: null,
   );
+
+  @override
+  Future<DriverCurrentState> current() async => await onCurrent?.call() ?? snapshot();
 
   @override
   Future<DriverProfile> setOnline(bool value) async {

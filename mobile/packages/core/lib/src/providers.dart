@@ -33,6 +33,12 @@ final authControllerProvider = AsyncNotifierProvider<AuthController, AuthTokens?
   AuthController.new,
 );
 
+/// `sub` of the signed-in account (null when signed out). Per-account state (an active ride,
+/// the driver's work screen) watches it, so another account never sees the previous one's data.
+final sessionSubjectProvider = Provider<String?>(
+  (ref) => ref.watch(authControllerProvider.select((auth) => auth.value?.subject)),
+);
+
 /// Dio with base URL and Bearer token. Use with the generated client: `PodwozkaApi(dio: ...)`.
 final dioProvider = Provider<Dio>((ref) {
   final dio = createApiDio(ref.watch(appConfigProvider), ref.watch(authServiceProvider));

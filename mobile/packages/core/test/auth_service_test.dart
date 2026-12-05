@@ -139,6 +139,43 @@ void main() {
     await expectLater(service.validAccessToken(), throwsA(isA<SessionExpiredException>()));
   });
 
+  test('logout during a refresh does not save the refreshed tokens (no zombie login)', () async {
+    await storage.write(tokens('old', now.subtract(const Duration(minutes: 1))));
+    oidc.refreshGate = Completer<void>();
+    final emitted = <AuthTokens?>[];
+    final sub = service.changes.listen(emitted.add);
+
+    final pending = service.validAccessToken();
+    await Future<void>.delayed(Duration.zero);
+    expect(oidc.refreshCalls, 1);
+    await service.logout();
+    oidc.refreshGate!.complete();
+
+    await expectLater(pending, throwsA(isA<SessionExpiredException>()));
+    await Future<void>.delayed(Duration.zero);
+    expect(await storage.read(), isNull);
+    expect(await service.currentTokens(), isNull);
+    expect(emitted, [null]);
+    await sub.cancel();
+  });
+
+  test('a stale expired refresh does not sign out the next session', () async {
+    await storage.write(tokens('old', now.subtract(const Duration(minutes: 1))));
+    oidc
+      ..refreshGate = Completer<void>()
+      ..refreshError = const SessionExpiredException();
+
+    final pending = service.validAccessToken();
+    await Future<void>.delayed(Duration.zero);
+    await service.logout();
+    await service.login();
+    oidc.refreshGate!.complete();
+
+    await expectLater(pending, throwsA(isA<SessionExpiredException>()));
+    expect(await storage.read(), isNotNull);
+    expect(decodeJwtPayload((await service.currentTokens())!.accessToken)['name'], 'login');
+  });
+
   test('decodeJwtPayload tolerates garbage', () {
     expect(decodeJwtPayload('not-a-jwt'), isEmpty);
     expect(decodeJwtPayload('a.b.c'), isEmpty);

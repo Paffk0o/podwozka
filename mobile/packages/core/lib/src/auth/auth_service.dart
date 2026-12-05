@@ -118,6 +118,11 @@ class AuthService {
   bool _loaded = false;
   Future<AuthTokens>? _refreshInFlight;
 
+  /// Bumped on every login, logout and expired session. Work started in an older epoch
+  /// (a token refresh, reading the storage) must not write its result into the new session —
+  /// otherwise a refresh that finishes after logout would sign the user back in.
+  int _epoch = 0;
+
   final _changes = StreamController<AuthTokens?>.broadcast();
 
   /// Emits new tokens after login/refresh and `null` after logout / expired session.
@@ -125,14 +130,20 @@ class AuthService {
 
   Future<AuthTokens?> currentTokens() async {
     if (!_loaded) {
-      _tokens = await _storage.read();
-      _loaded = true;
+      final epoch = _epoch;
+      final stored = await _storage.read();
+      if (!_loaded && epoch == _epoch) {
+        _tokens = stored;
+        _loaded = true;
+      }
     }
     return _tokens;
   }
 
   Future<AuthTokens> login() async {
     final tokens = await _oidc.login();
+    _epoch++;
+    _refreshInFlight = null;
     await _save(tokens);
     return tokens;
   }
@@ -147,26 +158,36 @@ class AuthService {
     if (!forceRefresh && !tokens.isExpiringSoon(now: _clock())) {
       return tokens.accessToken;
     }
-    final refreshed = await (_refreshInFlight ??= _refresh(tokens).whenComplete(() {
-      _refreshInFlight = null;
-    }));
+    final refreshed = await (_refreshInFlight ??= _startRefresh(tokens));
     return refreshed.accessToken;
   }
 
-  Future<AuthTokens> _refresh(AuthTokens tokens) async {
+  Future<AuthTokens> _startRefresh(AuthTokens tokens) {
+    late final Future<AuthTokens> inFlight;
+    inFlight = _refresh(tokens, _epoch).whenComplete(() {
+      if (identical(_refreshInFlight, inFlight)) _refreshInFlight = null;
+    });
+    return inFlight;
+  }
+
+  Future<AuthTokens> _refresh(AuthTokens tokens, int epoch) async {
     final refreshToken = tokens.refreshToken;
     if (refreshToken == null) {
-      await _expire();
+      if (epoch == _epoch) await _expire();
       throw const SessionExpiredException();
     }
+    final AuthTokens refreshed;
     try {
-      final refreshed = await _oidc.refresh(refreshToken);
-      await _save(refreshed);
-      return refreshed;
+      refreshed = await _oidc.refresh(refreshToken);
     } on SessionExpiredException {
-      await _expire();
+      // A stale refresh must not end a session that started after it (another login).
+      if (epoch == _epoch) await _expire();
       rethrow;
     }
+    // Logged out (or in as someone else) while the request was in flight: drop the tokens.
+    if (epoch != _epoch) throw const SessionExpiredException();
+    await _save(refreshed);
+    return refreshed;
   }
 
   Future<void> logout() async {
@@ -187,6 +208,8 @@ class AuthService {
   }
 
   Future<void> _expire() async {
+    _epoch++;
+    _refreshInFlight = null;
     _tokens = null;
     _loaded = true;
     await _storage.clear();
