@@ -101,6 +101,9 @@ class FakePassengerRepository implements PassengerRepository {
   List<PaymentMethod> methods = const [PaymentMethod.cash];
   List<Ride> active = [];
   Map<String, Ride> rides = {};
+
+  /// When set, `GET /rides/{id}` answers through it (a test can hold answers).
+  Future<Ride> Function(String rideId)? onRide;
   Object? reverseError;
   List<PlaceSuggestion> suggestions = [];
 
@@ -160,7 +163,7 @@ class FakePassengerRepository implements PassengerRepository {
 
   @override
   Future<Ride> ride(String rideId) async =>
-      rides[rideId] ?? active.firstWhere((r) => r.id == rideId);
+      await onRide?.call(rideId) ?? rides[rideId] ?? active.firstWhere((r) => r.id == rideId);
 
   @override
   Future<Ride> cancel(String rideId, {String? reason}) async {
@@ -232,6 +235,9 @@ class FakePaymentSheetService implements PaymentSheetService {
   final results = <PaymentSheetResult>[];
   Completer<PaymentSheetResult>? hold;
 
+  /// Thrown (once) instead of returning a result — e.g. a plugin error that is not Stripe's.
+  Object? error;
+
   @override
   Future<PaymentSheetResult> pay({
     required String clientSecret,
@@ -239,6 +245,11 @@ class FakePaymentSheetService implements PaymentSheetService {
     required Brightness brightness,
   }) {
     calls.add('$clientSecret/$publishableKey');
+    final failure = error;
+    if (failure != null) {
+      error = null;
+      return Future.error(failure);
+    }
     if (hold != null) return hold!.future;
     return Future.value(results.isEmpty ? const PaymentSheetSubmitted() : results.removeAt(0));
   }

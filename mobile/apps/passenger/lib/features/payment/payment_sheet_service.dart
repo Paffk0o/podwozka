@@ -36,13 +36,16 @@ abstract interface class PaymentSheetService {
   });
 }
 
+/// Shown when the sheet failed without a usable message (also for non-Stripe errors).
+const paymentSheetGenericError = 'Płatność nie powiodła się.';
+
 /// Maps a Stripe error to what the UI shows.
 PaymentSheetResult paymentSheetResultFromError(StripeException e) {
   if (e.error.code == FailureCode.Canceled) return const PaymentSheetDismissed();
   final detail = e.error.localizedMessage;
   return PaymentSheetFailed(
     detail == null || detail.isEmpty
-        ? 'Płatność nie powiodła się.'
+        ? paymentSheetGenericError
         : 'Płatność nie powiodła się: $detail',
   );
 }
@@ -72,6 +75,10 @@ class StripePaymentSheetService implements PaymentSheetService {
       return const PaymentSheetSubmitted();
     } on StripeException catch (e) {
       return paymentSheetResultFromError(e);
+    } on Object {
+      // Plugin/platform errors (e.g. PlatformException, missing Activity) must not leave
+      // the sheet "open" in the UI — the passenger can try again.
+      return const PaymentSheetFailed(paymentSheetGenericError);
     }
   }
 }

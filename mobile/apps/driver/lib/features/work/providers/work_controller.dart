@@ -22,6 +22,7 @@ class WorkState {
     this.finishedRide,
     this.busy = false,
     this.locationProblem,
+    this.subject,
   });
 
   final DriverCurrentState current;
@@ -33,6 +34,9 @@ class WorkState {
 
   /// Why the app went offline by itself (GPS switched off…), Polish; cleared on going online.
   final String? locationProblem;
+
+  /// `sub` of the account this state was loaded for — another account never gets it.
+  final String? subject;
 
   bool get online => current.profile.online;
   RideOffer? get offer => current.pendingOffer;
@@ -50,21 +54,29 @@ class WorkState {
     finishedRide: finishedRide != null ? finishedRide() : this.finishedRide,
     busy: busy ?? this.busy,
     locationProblem: locationProblem != null ? locationProblem() : this.locationProblem,
+    subject: subject,
   );
 }
 
 /// Driver's work loop. Start: REST (`GET /drivers/me/current`) — after a restart the app
 /// is back online / in the active ride. Live: offers and ride changes from the WebSocket,
 /// each followed by a REST read. After every reconnect the state is reloaded.
+///
+/// REST answers may arrive out of order (the API has no version field): every read gets a
+/// sequence number and an answer older than one already applied is dropped.
 class WorkController extends AsyncNotifier<WorkState> {
   WorkRepository get _repo => ref.read(workRepositoryProvider);
   PodwozkaSocket get _socket => ref.read(podwozkaSocketProvider);
   String? _subscribedRide;
+  // Riverpod 3.5 keeps the notifier across rebuilds, so these survive a reload.
+  int _requested = 0;
+  int _applied = 0;
 
   @override
   Future<WorkState> build() async {
     final repo = ref.watch(workRepositoryProvider);
     final socket = ref.watch(podwozkaSocketProvider);
+    final subject = ref.watch(sessionSubjectProvider);
     final events = socket.events.listen(_onEvent);
     var wasConnected = socket.isConnected;
     final states = socket.states.listen((s) {
@@ -82,7 +94,14 @@ class WorkController extends AsyncNotifier<WorkState> {
       unawaited(failures.cancel());
     });
 
+    final seq = ++_requested;
     final current = await repo.current();
+    final latest = state.value;
+    // Another account signed in: nothing of the previous one survives.
+    final previous = latest != null && latest.subject == subject ? latest : null;
+    // A newer read was applied while this one was in flight.
+    if (previous != null && _applied > seq) return previous;
+    if (seq > _applied) _applied = seq;
     _follow(current.activeRide);
     if (current.profile.online) {
       // Back online after a restart: resume streaming the position (permission is kept).
@@ -90,16 +109,23 @@ class WorkController extends AsyncNotifier<WorkState> {
     }
     return WorkState(
       current: current,
-      finishedRide: state.value?.finishedRide,
-      locationProblem: state.value?.locationProblem,
+      finishedRide: previous?.finishedRide,
+      locationProblem: previous?.locationProblem,
+      subject: subject,
     );
   }
 
   WorkState get _state => state.requireValue;
 
   Future<void> refresh() async {
+    final seq = ++_requested;
     final current = await _repo.current();
-    final previous = state.value;
+    // Disposed meanwhile, or a newer answer is already shown.
+    if (!ref.mounted || seq < _applied) return;
+    _applied = seq;
+    final subject = ref.read(sessionSubjectProvider);
+    final latest = state.value;
+    final previous = latest != null && latest.subject == subject ? latest : null;
     var finished = previous?.finishedRide;
     final active = previous?.current.activeRide;
     if (active != null && current.activeRide == null && finished == null) {
@@ -113,6 +139,7 @@ class WorkController extends AsyncNotifier<WorkState> {
         current: current,
         finishedRide: finished,
         locationProblem: previous?.locationProblem,
+        subject: subject,
       ),
     );
   }
@@ -221,7 +248,7 @@ class WorkController extends AsyncNotifier<WorkState> {
     try {
       await action();
     } finally {
-      final current = state.value;
+      final current = ref.mounted ? state.value : null;
       if (current != null) state = AsyncData(current.copyWith(busy: false));
     }
   }
