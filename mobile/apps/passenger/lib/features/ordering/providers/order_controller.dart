@@ -21,6 +21,18 @@ String? scheduleError(DateTime at, {DateTime? now}) {
   return null;
 }
 
+/// Card reservations must be at most this far ahead (backend: card authorisations expire).
+const cardMaxAhead = Duration(days: 4);
+
+/// Polish error when [method] cannot be used for a pickup at [at] (null = „teraz”), or null.
+String? paymentScheduleError(PaymentMethod method, DateTime? at, {DateTime? now}) {
+  if (method != PaymentMethod.card || at == null) return null;
+  if (at.isAfter((now ?? DateTime.now()).add(cardMaxAhead))) {
+    return 'Kartą można zarezerwować kurs najwyżej 4 dni do przodu — wybierz BLIK lub gotówkę.';
+  }
+  return null;
+}
+
 enum PickupSource { myLocation, pin, search }
 
 class OrderState {
@@ -189,14 +201,21 @@ class OrderController extends Notifier<OrderState> {
       state = state.copyWith(error: () => 'Wycena wygasła — sprawdź nową cenę i zamów ponownie.');
       return null;
     }
+    // A method that is not (or no longer) switched on falls back to cash.
+    final available = ref.read(availablePaymentMethodsProvider).value ?? const [PaymentMethod.cash];
+    final method = available.contains(state.paymentMethod)
+        ? state.paymentMethod
+        : PaymentMethod.cash;
+    final limit = paymentScheduleError(method, state.scheduledAt, now: current);
+    if (limit != null) {
+      state = state.copyWith(error: () => limit);
+      return null;
+    }
     state = state.copyWith(submitting: true, error: () => null);
     try {
-      // A method that is not (or no longer) switched on falls back to cash.
-      final available =
-          ref.read(availablePaymentMethodsProvider).value ?? const [PaymentMethod.cash];
       final created = await _repo.orderRide(
         quoteId: quote.id,
-        method: available.contains(state.paymentMethod) ? state.paymentMethod : PaymentMethod.cash,
+        method: method,
         note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
       );
       state = OrderState(myLocation: state.myLocation, paymentMethod: state.paymentMethod);

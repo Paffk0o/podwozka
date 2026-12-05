@@ -33,6 +33,35 @@ void main() {
 
   tearDown(() => container.dispose());
 
+  group('paymentScheduleError (card limit)', () {
+    final now = DateTime(2026, 12, 5, 12);
+
+    test('card: up to 4 days is fine, beyond is refused', () {
+      expect(
+        paymentScheduleError(PaymentMethod.card, now.add(const Duration(days: 4)), now: now),
+        isNull,
+      );
+      expect(
+        paymentScheduleError(
+          PaymentMethod.card,
+          now.add(const Duration(days: 4, minutes: 1)),
+          now: now,
+        ),
+        contains('najwyżej 4 dni'),
+      );
+    });
+
+    test('BLIK and cash have no card limit', () {
+      final at = now.add(const Duration(days: 10));
+      expect(paymentScheduleError(PaymentMethod.blik, at, now: now), isNull);
+      expect(paymentScheduleError(PaymentMethod.cash, at, now: now), isNull);
+    });
+
+    test('a ride "now" has no limit', () {
+      expect(paymentScheduleError(PaymentMethod.card, null, now: now), isNull);
+    });
+  });
+
   group('scheduleError (same limits as the backend)', () {
     final now = DateTime(2026, 11, 18, 10);
 
