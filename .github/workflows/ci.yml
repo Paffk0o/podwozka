@@ -189,5 +189,5 @@ jobs:
       - name: Zależności Darta (wymagane do analizy)
         if: env.SONAR_TOKEN != ''
         run: cd mobile && flutter pub get
-      - uses: SonarSource/sonarqube-scan-action@v8
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         if: env.SONAR_TOKEN != ''
