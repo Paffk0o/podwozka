@@ -12,7 +12,7 @@ from app.modules.earnings.models import LedgerEntry
 from app.modules.pricing.calculator import commission
 from app.modules.pricing.models import Tariff
 from app.modules.rides.models import Ride
-from app.modules.rides.schemas import PaymentMethod
+from app.modules.rides.schemas import PaymentMethod, PaymentStatus
 
 LOCAL_TZ = ZoneInfo("Europe/Warsaw")
 MAX_RANGE = timedelta(days=366)
@@ -37,6 +37,26 @@ async def record_completed_ride(session: AsyncSession, ride: Ride) -> LedgerEntr
     )
     session.add(entry)
     return entry
+
+
+def is_earned(ride: Ride) -> bool:
+    """Cash: earned at completion (the driver holds the fare). Online: only once the money was
+    actually taken (`paid`, set by the Stripe webhook) — an expired or cancelled card hold
+    must not credit the driver."""
+    if ride.driver_id is None or ride.completed_at is None:
+        return False
+    return ride.payment_method == PaymentMethod.CASH or ride.payment_status == PaymentStatus.PAID
+
+
+async def record_if_earned(session: AsyncSession, ride: Ride) -> LedgerEntry | None:
+    """Idempotent; called (with the ride row locked) at completion and when the payment is
+    confirmed. Returns the new entry, None if not earned yet or already recorded."""
+    if not is_earned(ride):
+        return None
+    existing = await session.execute(select(LedgerEntry.id).where(LedgerEntry.ride_id == ride.id))
+    if existing.first() is not None:
+        return None
+    return await record_completed_ride(session, ride)
 
 
 async def mark_cash_collected(session: AsyncSession, ride: Ride) -> None:
