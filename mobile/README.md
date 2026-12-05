@@ -48,15 +48,18 @@ Oba wyniki commitujemy (to jednorazowa konfiguracja, potem zwykła praca).
    **iOS Simulator** widzi `localhost` komputera bez dodatkowych kroków.
 3. Uruchom:
    ```bash
-   cd apps/passenger && flutter run
-   cd apps/driver && flutter run
+   cd apps/passenger && flutter run --dart-define=ALLOW_INSECURE_HTTP=true
+   cd apps/driver && flutter run --dart-define=ALLOW_INSECURE_HTTP=true
    ```
+   Lokalny backend działa po `http://localhost`, a AppAuth (Android) domyślnie odrzuca http — dlatego lokalnie trzeba
+   jawnie dodać `--dart-define=ALLOW_INSECURE_HTTP=true` (bez tego logowanie kończy się błędem połączenia). Domyślnie
+   (też w buildach release/staging po https) jest `false`.
 4. Zaloguj się: `pasazer@podwozka.test` / `Test1234!` (kierowca: `kierowca@podwozka.test` — już zatwierdzony; wniosek kierowcy sprawdzisz na nowym koncie). Można też założyć konto — mail weryfikacyjny zobaczysz w Mailpit: http://localhost:8025.
 
 Inny backend (np. staging):
 
 ```bash
-flutter run --dart-define=API_BASE_URL=https://... --dart-define=OIDC_ISSUER=https://.../realms/podwozka --dart-define=ALLOW_INSECURE_HTTP=false
+flutter run --dart-define=API_BASE_URL=https://... --dart-define=OIDC_ISSUER=https://.../realms/podwozka
 ```
 
 ## Płatności kartą i BLIK (aplikacja pasażera)
