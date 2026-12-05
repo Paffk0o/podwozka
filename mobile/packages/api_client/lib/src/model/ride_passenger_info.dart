@@ -33,6 +33,7 @@ class RidePassengerInfo {
   @JsonKey(name: r'full_name', required: true, includeIfNull: false)
   final String fullName;
 
+  /// Tylko dla przypisanego kierowcy przy trwającym kursie (accepted, driver_arriving, arrived, in_progress) i dla admina; w pozostałych przypadkach null (giełda rezerwacji, oferta, historia, kurs anulowany)
   @JsonKey(name: r'phone', required: true, includeIfNull: true)
   final String? phone;
 
