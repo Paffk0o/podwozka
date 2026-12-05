@@ -2,9 +2,10 @@
 
 Runs on Windows and Linux (azure.yaml starts it from pwsh / sh). Uses the Azure CLI
 (`az login` locally, azure/login with OIDC in GitHub Actions). Values come from the azd
-environment: AZURE_RESOURCE_GROUP, API_APP_NAME, MIGRATION_JOB_NAME.
+environment: AZURE_RESOURCE_GROUP, API_APP_NAME, MIGRATION_JOB_NAME. Optional MIGRATION_IMAGE:
+an image that is not running yet (CI migrates BEFORE switching the API to it).
 
-1. points the job at the image the API now runs (the one azd has just deployed),
+1. points the job at MIGRATION_IMAGE, or else at the image the API runs (azd has just deployed it),
 2. starts an execution (`alembic upgrade head && python scripts/seed.py`),
 3. polls until it finishes; a failed execution exits with 1 and so fails `azd deploy`.
 """
@@ -48,7 +49,7 @@ def main() -> int:
     job = env("MIGRATION_JOB_NAME")
     api = env("API_APP_NAME")
 
-    image = az(
+    image = os.environ.get("MIGRATION_IMAGE", "") or az(
         "containerapp", "show", "-g", group, "-n", api,
         "--query", "properties.template.containers[0].image", "-o", "tsv",
     )  # fmt: skip

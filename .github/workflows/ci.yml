@@ -82,6 +82,8 @@ jobs:
         run: ./scripts/gen-api-client.sh
       - name: Brak rozjazdu z commitem
         run: |
+          # `git add -N` makes new (untracked) files visible to `git diff`.
+          git add -N -- openapi mobile/packages/api_client
           if ! git diff --exit-code -- openapi mobile/packages/api_client; then
             stat=$(git status --porcelain -- openapi mobile/packages/api_client | head -40 | sed -e ':a;N;$!ba;s/\n/%0A/g')
             diff=$(git diff -- openapi mobile/packages/api_client | head -c 2500 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
@@ -150,9 +152,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Secrets are unavailable only for PRs from forks and for Dependabot (its own secret store):
+      # skipping is allowed there. Anywhere else a missing token fails the job.
       - name: Brak SONAR_TOKEN
         if: env.SONAR_TOKEN == ''
-        run: echo "::warning::Ustaw sekret SONAR_TOKEN (Settings → Secrets → Actions), żeby włączyć Quality Gate."
+        env:
+          NO_SECRETS_OK: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.actor == 'dependabot[bot]' }}
+        run: |
+          if [ "$NO_SECRETS_OK" = "true" ]; then
+            echo "::warning::Brak SONAR_TOKEN (PR z forka lub Dependabot) - Quality Gate pominięty."
+          else
+            echo "::error::Ustaw sekret SONAR_TOKEN (Settings -> Secrets -> Actions); bez niego Quality Gate nie działa."
+            exit 1
+          fi
       - uses: actions/download-artifact@v8
         if: env.SONAR_TOKEN != ''
         with:
