@@ -295,6 +295,7 @@ async def create_ride(
         raise HTTPException(status.HTTP_409_CONFLICT, "Wycena wygasła — poproś o nową")
     if quote.scheduled_at is None and await _has_ongoing_ride(session, principal.sub):
         raise HTTPException(status.HTTP_409_CONFLICT, "Masz już aktywny kurs")
+    payments.check_card_horizon(data.payment_method, quote.scheduled_at, now)
 
     quote.used_at = now
     ride = RideRow(

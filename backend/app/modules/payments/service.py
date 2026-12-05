@@ -11,6 +11,11 @@ Rules (zarys §4.3, backend/AGENTS.md):
   late-cancellation fee (cash has none either).
 - Backend calls to Stripe (capture / cancel / refund) only record what was asked (`payments
   .action`); the resulting state comes from the webhook. The sweeper retries unconfirmed calls.
+- A card hold expires (Stripe: Visa online 4 days 18 h, others 7 days), so a card reservation
+  may be at most `CARD_HOLD_MAX_AHEAD` ahead. If the PaymentIntent is cancelled anyway while the
+  ride has not started (expired hold, cancelled in the Dashboard), the ride is cancelled by the
+  system: it never happens unpaid.
+- The driver's earnings for an online ride are recorded only once it is `paid`.
 """
 
 import logging
@@ -24,6 +29,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.modules.earnings import service as earnings
+from app.modules.notifications.service import notify
 from app.modules.payments.gateway import PaymentGatewayError, get_payment_gateway
 from app.modules.payments.models import Payment, StripeEvent
 from app.modules.rides import service as rides
@@ -41,6 +48,10 @@ REFUND = "refund"
 RETRY_AFTER = timedelta(minutes=5)
 MAX_ATTEMPTS = 5
 
+# Visa's online authorization window is 4 days 18 hours: pickup at most 4 days after the order
+# leaves time for the ride itself and the capture.
+CARD_HOLD_MAX_AHEAD = timedelta(days=4)
+PAYMENT_CANCELLED_REASON = "Płatność kartą została anulowana"
 ENDED_WITHOUT_RIDE = frozenset({S.CANCELLED_BY_PASSENGER, S.CANCELLED_BY_DRIVER, S.NO_DRIVER})
 UNPAID = frozenset({P.PENDING, P.FAILED, P.AUTHORIZED})
 
@@ -58,6 +69,17 @@ HANDLED_EVENTS = frozenset(INTENT_EVENTS) | REFUND_EVENTS
 
 def online_payments_available() -> bool:
     return get_settings().online_payments_enabled and get_payment_gateway() is not None
+
+
+def check_card_horizon(method: PaymentMethod, scheduled_at: datetime | None, now: datetime) -> None:
+    """Before the quote is used: a card hold would expire before a far-off pickup."""
+    if method != PaymentMethod.CARD or scheduled_at is None:
+        return
+    if scheduled_at > now + CARD_HOLD_MAX_AHEAD:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Kartą można zarezerwować kurs najwyżej 4 dni do przodu — wybierz BLIK lub gotówkę",
+        )
 
 
 def available_methods() -> list[PaymentMethod]:
@@ -188,9 +210,43 @@ async def reconcile_safely(session: AsyncSession, ride_id: uuid.UUID) -> None:
         await session.rollback()
 
 
+async def _cancel_unpaid_ride(session: AsyncSession, ride: Ride) -> list[str]:
+    """The PaymentIntent was cancelled (expired hold, Dashboard) while the ride is still
+    active: the ride must not happen unpaid. Returns drivers whose offer lock to release."""
+    from app.modules.dispatch.service import cancel_pending_offers  # avoid an import cycle
+
+    ride_status = RideStatus(ride.status)
+    if ride_status in rides.FINAL_STATUSES:
+        return []
+    if not rides.can_transition(ride_status, S.CANCELLED_BY_PASSENGER):
+        # Already under way: the passenger is not left on the road; needs manual handling
+        # (no earnings are recorded, the ride is never `paid`).
+        log.error("ride %s: payment cancelled during the ride — needs manual handling", ride.id)
+        return []
+    if ride_status == S.SCHEDULED:
+        rides.board_updated(session, ride.region_id)
+    ride.cancel_reason = PAYMENT_CANCELLED_REASON
+    rides.transition(
+        session, ride, S.CANCELLED_BY_PASSENGER, rides.SYSTEM, note=PAYMENT_CANCELLED_REASON
+    )
+    offered = await cancel_pending_offers(session, ride)
+    data = {"type": "ride.status", "ride_id": str(ride.id)}
+    notify(
+        session,
+        ride.passenger_id,
+        "Kurs anulowany",
+        "Płatność kartą została anulowana — zamów kurs ponownie",
+        data,
+    )
+    if ride.driver_id:
+        notify(session, ride.driver_id, "Kurs anulowany", "Płatność pasażera anulowana", data)
+    return offered
+
+
 async def handle_event(session: AsyncSession, event: dict[str, Any]) -> bool:
     """Apply a verified Stripe event. True = processed now; False = unknown type, not our
     PaymentIntent or already processed (repeated delivery)."""
+    from app.modules.dispatch import presence
     from app.modules.dispatch.service import start_dispatch  # avoid an import cycle
 
     event_type = event.get("type", "")
@@ -242,13 +298,20 @@ async def handle_event(session: AsyncSession, event: dict[str, Any]) -> bool:
                 refund_status,
             )
     dispatch = False
+    offered: list[str] = []
     if target is not None and rides.change_payment_status(session, ride, target):
         if target in (P.AUTHORIZED, P.PAID):
             dispatch = rides.release_after_payment(session, ride)
+        if target == P.PAID:
+            await earnings.record_if_earned(session, ride)  # card: captured after completion
+        elif target == P.CANCELLED:
+            offered = await _cancel_unpaid_ride(session, ride)
         # E.g. authorized after the ride was cancelled -> cancel; captured -> clear the action.
         rides.queue_payment_followup(session, ride.id)
     ride_id = ride.id
     await rides.commit(session)
+    for driver_id in offered:
+        await presence.release_offer_lock(driver_id)
     if dispatch:
         await start_dispatch(session, ride_id)
     return True
