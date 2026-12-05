@@ -168,6 +168,20 @@ class _PaymentPanel extends ConsumerWidget {
     final presenting = tracked.paymentPhase == PaymentPhase.presenting;
     final interrupted = tracked.paymentPhase == PaymentPhase.interrupted;
     final message = tracked.paymentMessage ?? 'Płatność nie powiodła się.';
+    // `client_secret` lives only in memory: after a restart the payment cannot be resumed.
+    if (!presenting && !tracked.canRetryPayment && !interrupted) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const InlineMessage(paymentResumeLostMessage, kind: InlineMessageKind.error),
+          const SizedBox(height: Space.xs),
+          Text(
+            'Jeśli płatność nie zostanie potwierdzona w ciągu 15 minut, przejazd zostanie anulowany.',
+            style: theme.textTheme.bodyMedium,
+          ),
+        ],
+      );
+    }
     if (!presenting && (failed || interrupted)) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,7 +192,9 @@ class _PaymentPanel extends ConsumerWidget {
           ),
           const SizedBox(height: Space.xs),
           Text(
-            tracked.canRetryPayment ? 'Możesz spróbować ponownie albo anulować przejazd.' : 'Jeśli płatność nie zostanie potwierdzona w ciągu 15 minut, przejazd zostanie anulowany.',
+            tracked.canRetryPayment
+                ? 'Możesz spróbować ponownie albo anulować przejazd.'
+                : paymentResumeLostMessage,
             style: theme.textTheme.bodyMedium,
           ),
           if (tracked.canRetryPayment) ...[

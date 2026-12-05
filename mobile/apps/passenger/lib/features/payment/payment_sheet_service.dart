@@ -39,6 +39,12 @@ abstract interface class PaymentSheetService {
 /// Shown when the sheet failed without a usable message (also for non-Stripe errors).
 const paymentSheetGenericError = 'Płatność nie powiodła się.';
 
+/// Shown when the ride waits for a card/BLIK payment but the app no longer has the
+/// `client_secret` (it is never stored, so a restart loses it).
+const paymentResumeLostMessage =
+    'Nie można wznowić płatności po ponownym uruchomieniu aplikacji — '
+    'anuluj zamówienie i zamów ponownie.';
+
 /// Maps a Stripe error to what the UI shows.
 PaymentSheetResult paymentSheetResultFromError(StripeException e) {
   if (e.error.code == FailureCode.Canceled) return const PaymentSheetDismissed();
@@ -125,12 +131,30 @@ String _blikStatus(PaymentStatus status) => switch (status) {
   _ => 'czekamy na płatność',
 };
 
-/// The backend cancels an unpaid card/BLIK ride after 15 minutes
-/// (`cancelled_by_passenger`, payment `cancelled`, never paid).
-bool paymentNotConfirmed(Ride ride) =>
-    ride.paymentMethod != PaymentMethod.cash &&
-    ride.status == RideStatus.cancelledByPassenger &&
-    ride.cancelReason == 'Płatność nie została potwierdzona';
+/// How long after the order a cancelled, never-paid card/BLIK ride counts as a payment timeout.
+/// The backend cancels after 15 minutes (`payment_timeout_s`); a bit of slack for clocks.
+const paymentTimeoutMinimum = Duration(minutes: 10);
+
+/// The backend cancels an unpaid card/BLIK ride after 15 minutes (`cancelled_by_passenger`,
+/// payment `cancelled`/`failed`, never paid). The contract has no machine-readable code for it,
+/// so it is recognised by the shape of the ride (never confirmed, cancelled late) — never by
+/// the Polish `cancel_reason` text, which the backend is free to reword.
+bool paymentNotConfirmed(Ride ride) {
+  if (ride.paymentMethod == PaymentMethod.cash ||
+      ride.status != RideStatus.cancelledByPassenger ||
+      ride.acceptedAt != null) {
+    return false;
+  }
+  const neverConfirmed = {
+    PaymentStatus.pending,
+    PaymentStatus.failed,
+    PaymentStatus.cancelled,
+  };
+  final cancelledAt = ride.cancelledAt;
+  return neverConfirmed.contains(ride.paymentStatus) &&
+      cancelledAt != null &&
+      cancelledAt.difference(ride.requestedAt) >= paymentTimeoutMinimum;
+}
 
 /// Whether the payment of a finished ride reached its final state (nothing more to wait for).
 bool paymentSettled(Ride ride) {

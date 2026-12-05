@@ -34,6 +34,7 @@ Ride aRide({
   PaymentMethod method = PaymentMethod.cash,
   PaymentStatus? payment,
   String? cancelReason,
+  DateTime? cancelledAt,
 }) => Ride(
   id: id,
   status: status,
@@ -45,7 +46,7 @@ Ride aRide({
   acceptedAt: null,
   startedAt: null,
   completedAt: null,
-  cancelledAt: null,
+  cancelledAt: cancelledAt,
   cancelReason: cancelReason,
   price: 6693,
   paymentMethod: method,

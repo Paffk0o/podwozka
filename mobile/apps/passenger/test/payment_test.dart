@@ -20,12 +20,14 @@ Ride cardRide({
   PaymentMethod method = PaymentMethod.card,
   DateTime? scheduledAt,
   String? cancelReason,
+  DateTime? cancelledAt,
 }) => aRide(
   status: status,
   method: method,
   payment: payment,
   scheduledAt: scheduledAt,
   cancelReason: cancelReason,
+  cancelledAt: cancelledAt,
 );
 
 class _BrokenConfigRepo extends FakePassengerRepository {
@@ -34,6 +36,9 @@ class _BrokenConfigRepo extends FakePassengerRepository {
 }
 
 const _tick = Duration(milliseconds: 300);
+
+/// `aRide` is requested at 2026-11-18 10:00 UTC; the server cancels unpaid rides after 15 min.
+final _paymentTimeout = DateTime.utc(2026, 11, 18, 10, 15);
 
 void main() {
   setUpAll(initPodwozkaFormatting);
@@ -94,18 +99,52 @@ void main() {
       );
     });
 
-    test('a timed-out payment is recognised by the cancel reason', () {
+    test('a timed-out payment is recognised by the shape of the ride, not by backend text', () {
       expect(
         paymentNotConfirmed(
           cardRide(
             status: RideStatus.cancelledByPassenger,
             payment: PaymentStatus.cancelled,
-            cancelReason: 'Płatność nie została potwierdzona',
+            cancelledAt: _paymentTimeout,
           ),
         ),
         isTrue,
       );
       expect(paymentNotConfirmed(aRide(status: RideStatus.cancelledByPassenger)), isFalse);
+      // The passenger cancelled at once (not a timeout) — also with an unpaid card ride.
+      expect(
+        paymentNotConfirmed(
+          cardRide(
+            status: RideStatus.cancelledByPassenger,
+            payment: PaymentStatus.cancelled,
+            cancelledAt: DateTime.utc(2026, 11, 18, 10, 2),
+          ),
+        ),
+        isFalse,
+      );
+      // A paid / authorized ride cancelled late is a different story.
+      expect(
+        paymentNotConfirmed(
+          cardRide(
+            status: RideStatus.cancelledByPassenger,
+            payment: PaymentStatus.refunded,
+            cancelledAt: _paymentTimeout,
+          ),
+        ),
+        isFalse,
+      );
+      // The wording of the server's reason does not matter.
+      expect(
+        paymentNotConfirmed(
+          cardRide(
+            status: RideStatus.cancelledByPassenger,
+            payment: PaymentStatus.cancelled,
+            cancelReason: 'inny tekst',
+            cancelledAt: _paymentTimeout,
+          ),
+        ),
+        isTrue,
+      );
     });
   });
 
@@ -336,7 +375,7 @@ void main() {
       repo.rides['r1'] = cardRide(
         status: RideStatus.cancelledByPassenger,
         payment: PaymentStatus.cancelled,
-        cancelReason: 'Płatność nie została potwierdzona',
+        cancelledAt: _paymentTimeout,
       );
       server().server({'type': 'ride.status', 'ride_id': 'r1', 'status': 'cancelled_by_passenger'});
       await pumpEventQueue();
@@ -552,11 +591,14 @@ void main() {
       expect(find.text('Płatność nie powiodła się: X'), findsOneWidget);
     });
 
-    testWidgets('after a restart: waiting without a retry button', (tester) async {
+    testWidgets('after a restart: explains the payment cannot be resumed, cancel stays', (
+      tester,
+    ) async {
       final repo = FakePassengerRepository()..active = [cardRide()];
       await pumpHome(tester, repo);
 
-      expect(find.text('Potwierdzamy płatność…'), findsOneWidget);
+      expect(find.text(paymentResumeLostMessage), findsOneWidget);
+      expect(find.text('Potwierdzamy płatność…'), findsNothing);
       expect(find.text('Spróbuj ponownie'), findsNothing);
       expect(find.text('Anuluj przejazd'), findsOneWidget);
     });
@@ -570,7 +612,7 @@ void main() {
             cardRide(
               status: RideStatus.cancelledByPassenger,
               payment: PaymentStatus.cancelled,
-              cancelReason: 'Płatność nie została potwierdzona',
+              cancelledAt: _paymentTimeout,
             ),
           );
       await tester.pump(_tick);
