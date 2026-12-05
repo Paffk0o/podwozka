@@ -91,6 +91,8 @@ Profile opcjonalne: `stripe` (usługa `stripe-cli`, patrz niżej) i `admin` (pan
 | Azurite (Blob) | http://localhost:10000 | konto deweloperskie `devstoreaccount1` |
 | Panel admina (profil `admin`) | http://localhost:5173 | `admin@podwozka.test` |
 
+Porty są publikowane tylko na `127.0.0.1` (domyślne hasła deweloperskie nie mogą być widoczne w sieci lokalnej). Emulator (`10.0.2.2`) i telefon przez `adb reverse` łączą się z `localhost` komputera, więc działają bez zmian; telefon w tej samej sieci Wi-Fi (bez USB) nie dosięgnie stosu — użyj `adb reverse`.
+
 Bez kluczy Google adresy idą przez Nominatim, a wycena liczy trasę po prostej. Push FCM bez klucza jest tylko logowany przez workera (z kluczem: sekcja „Powiadomienia push (FCM)”). Opcjonalne klucze: `.env.example`, `secrets/README.md`.
 
 Reset do stanu „po sklonowaniu” (baza, realm, pliki): `docker compose down -v`.
