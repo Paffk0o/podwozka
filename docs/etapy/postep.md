@@ -74,6 +74,6 @@ Zasady: punkty po kolei, mały PR na punkt, merge po zielonym CI. Azure: tylko g
 
 - [x] Motyw z Figmy w core (jasny/ciemny) — #75
 - [x] Ekrany pasażera — #76
-- [x] Ekrany kierowcy — PR do uzupełnienia (zrzuty „po” robi właściciel na telefonie)
+- [x] Ekrany kierowcy — #83 (zrzuty „po” robi właściciel na telefonie)
 - [ ] Panel admina
 - [ ] Zrzuty przed/po, README i demo.md
