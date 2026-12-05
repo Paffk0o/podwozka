@@ -164,7 +164,13 @@ async def admin_reject_driver(
     "/drivers/{user_id}/suspend",
     response_model=AdminDriver,
     summary="Zawieś kierowcę",
-    responses={**DRIVER_NOT_FOUND, **WRONG_STATE},
+    description="Działa od razu: kierowca przechodzi offline, jego oferty idą do kolejnych "
+    "kierowców, przyjęte rezerwacje wracają na giełdę, a nierozpoczęte kursy są anulowane "
+    "(pasażer dostaje powiadomienie). Niedozwolone, gdy kierowca ma kurs w toku.",
+    responses={
+        **DRIVER_NOT_FOUND,
+        409: {"description": "Kierowca nie jest zatwierdzony albo ma kurs w toku"},
+    },
 )
 async def admin_suspend_driver(
     principal: AdminDep, session: SessionDep, user_id: str, body: ReasonRequest

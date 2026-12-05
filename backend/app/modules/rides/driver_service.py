@@ -90,15 +90,72 @@ async def cancel_by_driver(
         and ride.scheduled_at is not None
         and ride.scheduled_at - now > RETURN_TO_BOARD_BEFORE
     ):
-        service.transition(session, ride, S.SCHEDULED, actor, note=reason)
-        ride.driver_id = None
-        ride.accepted_at = None
-        service.board_updated(session, ride.region_id)
+        return_to_board(session, ride, actor, reason)
     else:
         ride.cancel_reason = reason
         service.transition(session, ride, S.CANCELLED_BY_DRIVER, actor, note=reason)
     await service.commit(session)
     return ride
+
+
+def return_to_board(
+    session: AsyncSession, ride: Ride, actor: service.Actor, note: str | None
+) -> None:
+    """A claimed reservation goes back to the board, as if nobody had taken it yet."""
+    service.transition(session, ride, S.SCHEDULED, actor, note=note)
+    ride.driver_id = None
+    ride.accepted_at = None
+    ride.reminder_sent_at = None  # the next driver gets their own T-60 reminder
+    service.board_updated(session, ride.region_id)
+
+
+# Assigned rides the driver has not started yet.
+NOT_STARTED = (S.ACCEPTED, S.DRIVER_ARRIVING, S.ARRIVED)
+SUSPENSION_NOTE = "Kierowca zawieszony"
+
+
+async def release_rides_of_suspended_driver(session: AsyncSession, driver_id: str) -> None:
+    """Inside the caller's transaction (driver profile already locked), before the suspension
+    is committed. Claimed reservations go back to the board; other assigned rides that have
+    not started are cancelled (the passenger is notified, an online payment is cancelled or
+    refunded by `commit()`). A ride in progress cannot be cancelled (in_progress -> completed
+    only) and the suspended driver's app no longer shows it, so the suspension is refused
+    (409) until that ride ends."""
+    result = await session.execute(
+        select(Ride)
+        .where(Ride.driver_id == driver_id, Ride.status.in_((*NOT_STARTED, S.IN_PROGRESS)))
+        .order_by(Ride.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    assigned = list(result.scalars())
+    if any(ride.status == S.IN_PROGRESS for ride in assigned):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Kierowca ma kurs w toku — zawieś go po zakończeniu tego kursu",
+        )
+    actor = service.Actor(None, service.ActorRole.ADMIN)
+    for ride in assigned:
+        data = {"type": "ride.status", "ride_id": str(ride.id)}
+        if ride.status == S.ACCEPTED and ride.scheduled_at is not None:
+            return_to_board(session, ride, actor, SUSPENSION_NOTE)
+            notify(
+                session,
+                ride.passenger_id,
+                "Zmiana kierowcy",
+                "Kierowca nie zrealizuje Twojej rezerwacji — szukamy innego kierowcy",
+                {**data, "status": str(ride.status)},
+            )
+        else:
+            ride.cancel_reason = "Kierowca nie może zrealizować kursu"
+            service.transition(session, ride, S.CANCELLED_BY_DRIVER, actor, note=SUSPENSION_NOTE)
+            notify(
+                session,
+                ride.passenger_id,
+                "Kurs anulowany",
+                "Kierowca nie może zrealizować kursu — zamów nowy",
+                {**data, "status": str(ride.status)},
+            )
 
 
 async def rate_passenger(

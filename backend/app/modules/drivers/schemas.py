@@ -57,10 +57,14 @@ class DriverApplicationUpsert(ApiModel):
     vehicle: Vehicle
 
 
+DOCUMENT_CONTENT_TYPES = ("image/jpeg", "image/png", "image/heic", "application/pdf")
+MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+
+
 class DocumentUploadRequest(ApiModel):
     type: DocumentType
-    content_type: str = Field(pattern=r"^(image/jpeg|image/png|image/heic|application/pdf)$")
-    size_bytes: int = Field(gt=0, le=10 * 1024 * 1024, description="Maks. 10 MB")
+    content_type: str = Field(pattern=f"^({'|'.join(DOCUMENT_CONTENT_TYPES)})$")
+    size_bytes: int = Field(gt=0, le=MAX_DOCUMENT_BYTES, description="Maks. 10 MB")
     expires_on: date | None = Field(default=None, description="Data ważności dokumentu")
 
 

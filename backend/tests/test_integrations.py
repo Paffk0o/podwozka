@@ -2,11 +2,13 @@
 
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from azure.core.exceptions import ResourceNotFoundError
 
 from app.core import keycloak_admin
 from app.core.config import get_settings
@@ -14,6 +16,7 @@ from app.core.keycloak_admin import IdentityAdminError, KeycloakAdmin, get_ident
 from app.modules.drivers.storage import (
     AzureBlobStorage,
     StorageNotConfiguredError,
+    StoredBlob,
     get_document_storage,
 )
 
@@ -35,12 +38,42 @@ def test_sas_links_are_scoped_and_use_the_public_address() -> None:
         "http://localhost:10000/devstoreaccount1/docs/drivers/u1/d1"
     )
     query = parse_qs(parts.query)
-    assert query["sp"] == ["cw"]  # create + write only
+    assert query["sp"] == ["c"]  # create only: the file cannot be overwritten later
     assert "sig" in query and "se" in query
     assert upload.headers == {"x-ms-blob-type": "BlockBlob", "Content-Type": "image/jpeg"}
 
     view, _ = storage.view_url("drivers/u1/d1", timedelta(minutes=5))
     assert parse_qs(urlsplit(view).query)["sp"] == ["r"]  # read only
+
+
+class FakeBlobClient:
+    def __init__(self, props: object | None) -> None:
+        self.props = props
+        self.deleted = False
+
+    def get_blob_properties(self) -> object:
+        if self.props is None:
+            raise ResourceNotFoundError("missing")
+        return self.props
+
+    def delete_blob(self) -> None:
+        if self.props is None:
+            raise ResourceNotFoundError("missing")
+        self.deleted = True
+
+
+async def test_blob_stat_and_delete(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = AzureBlobStorage(AZURITE, "docs")
+    props = SimpleNamespace(size=1234, content_settings=SimpleNamespace(content_type="image/png"))
+    present, missing = FakeBlobClient(props), FakeBlobClient(None)
+    clients = {"drivers/u1/d1": present, "drivers/u1/d2": missing}
+    monkeypatch.setattr(storage._client, "get_blob_client", lambda container, path: clients[path])
+
+    assert await storage.stat("drivers/u1/d1") == StoredBlob(1234, "image/png")
+    assert await storage.stat("drivers/u1/d2") is None
+    await storage.delete("drivers/u1/d1")
+    await storage.delete("drivers/u1/d2")  # already gone: no error
+    assert present.deleted is True
 
 
 def test_storage_requires_account_key_and_configuration(
