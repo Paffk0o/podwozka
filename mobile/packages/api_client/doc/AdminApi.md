@@ -458,6 +458,8 @@ Name | Type | Description  | Notes
 
 Zawieś kierowcę
 
+Działa od razu: kierowca przechodzi offline, jego oferty idą do kolejnych kierowców, przyjęte rezerwacje wracają na giełdę, a nierozpoczęte kursy są anulowane (pasażer dostaje powiadomienie). Niedozwolone, gdy kierowca ma kurs w toku.
+
 ### Example
 ```dart
 import 'package:podwozka_api/api.dart';
