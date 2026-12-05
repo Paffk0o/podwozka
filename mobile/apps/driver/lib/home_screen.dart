@@ -36,15 +36,22 @@ class WorkScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tab = ref.watch(workTabProvider);
     final connection = ref.watch(wsConnectionStateProvider).value;
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[tab]),
         bottom: connection == WsConnectionState.waitingToReconnect
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(24),
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: 4),
-                  child: Text('Łączenie z serwerem…'),
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(24),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: Space.md, bottom: Space.xxs),
+                    child: Text(
+                      'Łączenie z serwerem…',
+                      style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.error),
+                    ),
+                  ),
                 ),
               )
             : null,

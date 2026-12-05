@@ -48,74 +48,79 @@ class EarningsScreen extends ConsumerWidget {
     final period = ref.watch(earningsPeriodProvider);
     final earnings = ref.watch(earningsProvider);
     final theme = Theme.of(context);
-    return RefreshIndicator(
-      onRefresh: () => ref.refresh(earningsProvider.future),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          SegmentedButton<EarningsPeriod>(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, Space.sm),
+          child: PillSegmentedControl<EarningsPeriod>(
             segments: [
-              for (final p in EarningsPeriod.values)
-                ButtonSegment(value: p, label: Text(periodLabel(p))),
+              for (final p in EarningsPeriod.values) PillSegment(value: p, label: periodLabel(p)),
             ],
-            selected: {period},
-            onSelectionChanged: (s) => ref.read(earningsPeriodProvider.notifier).select(s.first),
+            selected: period,
+            onChanged: ref.read(earningsPeriodProvider.notifier).select,
           ),
-          const SizedBox(height: 16),
-          switch (earnings) {
-            AsyncData(:final value) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Card.filled(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Na rękę', style: theme.textTheme.labelLarge),
-                        Text(formatMoney(value.net), style: theme.textTheme.displaySmall),
-                        Text('${value.ridesCount} ${ridesWord(value.ridesCount)}'),
-                      ],
-                    ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => ref.refresh(earningsProvider.future),
+            child: switch (earnings) {
+              AsyncData(:final value) => ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
+                children: [
+                  AmountCard(
+                    label: 'Na rękę',
+                    amount: formatMoney(value.net),
+                    caption: '${value.ridesCount} ${ridesWord(value.ridesCount)}',
                   ),
-                ),
-                _Row('Wartość kursów (brutto)', formatMoney(value.gross)),
-                _Row('Prowizja Podwózki', '− ${formatMoney(value.commission)}'),
-                _Row('Pobrana gotówka', formatMoney(value.cashCollected)),
-                if (value.commissionDueFromCash > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
+                  LabelValueRow(label: 'Wartość kursów (brutto)', value: formatMoney(value.gross)),
+                  LabelValueRow(
+                    label: 'Prowizja Podwózki',
+                    value: '− ${formatMoney(value.commission)}',
+                  ),
+                  LabelValueRow(label: 'Pobrana gotówka', value: formatMoney(value.cashCollected)),
+                  if (value.commissionDueFromCash > 0) ...[
+                    const SizedBox(height: Space.sm),
+                    InlineMessage(
                       'Prowizja do rozliczenia z gotówki: ${formatMoney(value.commissionDueFromCash)} — '
                       'gminny operator rozliczy ją z Tobą osobno.',
-                      style: theme.textTheme.bodySmall,
+                      kind: InlineMessageKind.error,
                     ),
-                  ),
-                const Divider(height: 32),
-                for (final entry in value.items)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(formatDateTime(entry.completedAt)),
-                    subtitle: Text(
-                      entry.paymentMethod == PaymentMethod.cash ? 'gotówka' : 'online',
+                  ],
+                  const SizedBox(height: Space.md),
+                  Text('Kursy', style: theme.textTheme.titleLarge),
+                  for (final entry in value.items)
+                    LabelValueRow(
+                      label:
+                          '${formatDateTime(entry.completedAt)} · '
+                          '${entry.paymentMethod == PaymentMethod.cash ? 'gotówka' : 'online'}',
+                      value: formatMoney(entry.net),
                     ),
-                    trailing: Text(formatMoney(entry.net)),
-                  ),
-                if (value.items.isEmpty)
-                  const Text(
-                    'Brak zakończonych kursów w tym okresie.',
-                    textAlign: TextAlign.center,
-                  ),
-              ],
-            ),
-            AsyncError(:final error) => Text(apiErrorMessage(error), textAlign: TextAlign.center),
-            _ => const Center(child: CircularProgressIndicator()),
-          },
-        ],
-      ),
+                  if (value.items.isEmpty) ...[
+                    const SizedBox(height: Space.sm),
+                    const InlineMessage('Brak zakończonych kursów w tym okresie.'),
+                  ],
+                ],
+              ),
+              AsyncError(:final error) => _scrollable(
+                StateView.error(message: apiErrorMessage(error)),
+              ),
+              _ => const StateView.loading(),
+            },
+          ),
+        ),
+      ],
     );
   }
+
+  /// Keeps pull-to-refresh working under a full-screen state view.
+  Widget _scrollable(Widget child) => LayoutBuilder(
+    builder: (context, constraints) => ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [SizedBox(height: constraints.maxHeight, child: child)],
+    ),
+  );
 }
 
 /// 1 kurs, 2–4 kursy, 5 kursów (and 12–14 kursów, 22 kursy).
@@ -125,22 +130,4 @@ String ridesWord(int n) {
   final last = n % 10;
   if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return 'kursy';
   return 'kursów';
-}
-
-class _Row extends StatelessWidget {
-  const _Row(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(
-      children: [
-        Expanded(child: Text(label)),
-        Text(value),
-      ],
-    ),
-  );
 }

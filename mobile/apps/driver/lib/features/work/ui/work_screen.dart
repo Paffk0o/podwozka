@@ -18,24 +18,12 @@ class WorkPanelScreen extends ConsumerWidget {
     final work = ref.watch(workProvider);
     return switch (work) {
       AsyncData(:final value) => _Work(state: value),
-      AsyncError(:final error) when !work.isLoading => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(apiErrorMessage(error), textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => ref.invalidate(workProvider),
-                child: const Text('Spróbuj ponownie'),
-              ),
-            ],
-          ),
-        ),
+      AsyncError(:final error) when !work.isLoading => StateView.error(
+        message: apiErrorMessage(error),
+        onRetry: () => ref.invalidate(workProvider),
       ),
       _ when work.value != null => _Work(state: work.value!),
-      _ => const Center(child: CircularProgressIndicator()),
+      _ => const StateView.loading(),
     };
   }
 }
@@ -86,21 +74,14 @@ class _Work extends ConsumerWidget {
             attributionAlignment: Alignment.topRight,
           ),
         ),
-        Material(
-          elevation: 8,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                child: switch (state) {
-                  WorkState(offer: final o?) => OfferCard(offer: o, busy: state.busy),
-                  WorkState(ride: final r?) => RidePanel(ride: r, busy: state.busy),
-                  _ => _IdlePanel(state: state),
-                },
-              ),
-            ),
+        PodwozkaSheet(
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            child: switch (state) {
+              WorkState(offer: final o?) => OfferCard(offer: o, busy: state.busy),
+              WorkState(ride: final r?) => RidePanel(ride: r, busy: state.busy),
+              _ => _IdlePanel(state: state),
+            },
           ),
         ),
       ],
@@ -143,46 +124,36 @@ class _IdlePanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final next = state.current.nextScheduledRide;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            state.online ? 'Jesteś online' : 'Jesteś offline',
-            style: theme.textTheme.titleLarge,
-          ),
-          subtitle: Text(
-            state.online
-                ? 'Czekasz na zlecenia w swojej gminie…'
-                : 'Włącz, aby otrzymywać zlecenia.',
-          ),
+        OnlineSwitchCard(
+          title: state.online ? 'Jesteś online' : 'Jesteś offline',
+          subtitle: state.online
+              ? 'Czekasz na zlecenia w swojej gminie…'
+              : 'Włącz, aby otrzymywać zlecenia.',
           value: state.online,
           onChanged: state.busy ? null : (value) => _toggle(context, ref, value),
         ),
-        if (state.online) const LinearProgressIndicator(),
-        if (state.locationProblem case final problem?)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.location_off, color: theme.colorScheme.error),
-            title: Text(problem),
-          ),
-        if (next != null)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event),
-            title: Text(
-              'Najbliższa rezerwacja: ${formatDateTime(next.scheduledAt ?? next.requestedAt)}',
-            ),
+        if (state.online) ...[const SizedBox(height: Space.sm), const LinearProgressIndicator()],
+        if (state.locationProblem case final problem?) ...[
+          const SizedBox(height: Space.sm),
+          InlineMessage(problem, kind: InlineMessageKind.error),
+        ],
+        if (next != null) ...[
+          const SizedBox(height: Space.sm),
+          PodwozkaListItem(
+            icon: Icons.event,
+            title: 'Najbliższa rezerwacja: ${formatDateTime(next.scheduledAt ?? next.requestedAt)}',
             subtitle: Text(
               '${next.pickup.address} → ${next.destination.address}',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),
+        ],
       ],
     );
   }
@@ -217,70 +188,23 @@ class _OfferCardState extends ConsumerState<OfferCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final offer = widget.offer;
     final ride = offer.ride;
     final left = offerSecondsLeft(offer.expiresAt).clamp(0, _offerSeconds);
     final controller = ref.read(workProvider.notifier);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            SizedBox.square(
-              dimension: 56,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  CircularProgressIndicator(value: left / _offerSeconds, strokeWidth: 5),
-                  Text('$left', style: theme.textTheme.titleLarge),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Nowe zlecenie', style: theme.textTheme.titleLarge),
-                  Text(
-                    'Odbiór za ok. ${formatDuration(offer.pickupEtaS)} · ${formatDistance(offer.pickupDistanceM)} od Ciebie',
-                  ),
-                ],
-              ),
-            ),
-            Text(formatMoney(ride.price), style: theme.textTheme.titleLarge),
-          ],
-        ),
-        const SizedBox(height: 12),
-        _Addresses(ride: ride),
-        Text(
+    return OfferCardView(
+      secondsLeft: left,
+      progress: left / _offerSeconds,
+      subtitle:
+          'Odbiór za ok. ${formatDuration(offer.pickupEtaS)} · ${formatDistance(offer.pickupDistanceM)} od Ciebie',
+      price: formatMoney(ride.price),
+      meta:
           '${formatDistance(ride.distanceM)} · ${formatDuration(ride.durationS)} · ${paymentLabel(ride.paymentMethod)}',
-          style: theme.textTheme.bodySmall,
-        ),
-        if (paidInAppNote(ride) case final note?) Text(note, style: theme.textTheme.bodySmall),
-        if (ride.passengerNote != null) Text('Uwagi: ${ride.passengerNote}'),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: widget.busy ? null : () => runAction(context, controller.declineOffer),
-                child: const Text('Odrzuć'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: FilledButton(
-                onPressed: widget.busy ? null : () => runAction(context, controller.acceptOffer),
-                child: const Text('Przyjmij'),
-              ),
-            ),
-          ],
-        ),
-      ],
+      pickup: ride.pickup.address,
+      destination: ride.destination.address,
+      notes: [?paidInAppNote(ride), if (ride.passengerNote != null) 'Uwagi: ${ride.passengerNote}'],
+      onDecline: widget.busy ? null : () => runAction(context, controller.declineOffer),
+      onAccept: widget.busy ? null : () => runAction(context, controller.acceptOffer),
     );
   }
 }
@@ -291,6 +215,18 @@ class RidePanel extends ConsumerWidget {
 
   final Ride ride;
   final bool busy;
+
+  /// Passenger card with the call button (null phone = no button).
+  Widget _passengerCard(RidePassengerInfo passenger) => PersonCard(
+    name: passenger.fullName,
+    ratingText: passenger.ratingAvg == null
+        ? 'Nowy pasażer'
+        : '★ ${passenger.ratingAvg!.toStringAsFixed(1).replaceAll('.', ',')}',
+    callTooltip: 'Zadzwoń do pasażera',
+    onCall: passenger.phone == null
+        ? null
+        : () => launchUrl(Uri(scheme: 'tel', path: passenger.phone)),
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -305,11 +241,14 @@ class RidePanel extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(driverStageTitle(stage), style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Text('Pobierz od pasażera gotówką:', style: theme.textTheme.bodyLarge),
-          Text(formatMoney(ride.price), style: theme.textTheme.displaySmall),
-          const SizedBox(height: 12),
+          AmountCard(
+            label: driverStageTitle(stage),
+            caption: 'Pobierz od pasażera gotówką:',
+            amount: formatMoney(ride.price),
+            cash: true,
+          ),
+          if (passenger != null) ...[const SizedBox(height: Space.sm), _passengerCard(passenger)],
+          const SizedBox(height: Space.sm),
           FilledButton.icon(
             onPressed: busy ? null : () => runAction(context, controller.confirmCash),
             icon: const Icon(Icons.payments),
@@ -328,9 +267,9 @@ class RidePanel extends ConsumerWidget {
             ride.status == RideStatus.cancelledByPassenger
                 ? 'Pasażer anulował kurs'
                 : driverStageTitle(stage),
-            style: theme.textTheme.titleLarge,
+            style: theme.textTheme.headlineSmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.sm),
           FilledButton(onPressed: controller.dismissFinished, child: const Text('Wróć do zleceń')),
         ],
       );
@@ -342,41 +281,27 @@ class RidePanel extends ConsumerWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(driverStageTitle(stage), style: theme.textTheme.titleLarge)),
-            Text(formatMoney(ride.price), style: theme.textTheme.titleMedium),
+            Expanded(child: Text(driverStageTitle(stage), style: theme.textTheme.headlineSmall)),
+            Text(formatMoney(ride.price), style: theme.textTheme.titleLarge),
           ],
         ),
-        if (passenger != null)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const CircleAvatar(child: Icon(Icons.person)),
-            title: Text(passenger.fullName),
-            subtitle: Text(
-              passenger.ratingAvg == null
-                  ? 'Nowy pasażer'
-                  : '★ ${passenger.ratingAvg!.toStringAsFixed(1).replaceAll('.', ',')}',
-            ),
-            trailing: passenger.phone == null
-                ? null
-                : IconButton(
-                    tooltip: 'Zadzwoń do pasażera',
-                    icon: const Icon(Icons.phone),
-                    onPressed: () => launchUrl(Uri(scheme: 'tel', path: passenger.phone)),
-                  ),
-          ),
+        const SizedBox(height: Space.xs),
         _Addresses(ride: ride, highlightDestination: stage == DriverStage.inProgress),
-        if (paidInAppNote(ride) case final note?)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(note, style: theme.textTheme.bodyMedium),
-          ),
-        if (ride.passengerNote != null) Text('Uwagi: ${ride.passengerNote}'),
-        const SizedBox(height: 12),
+        if (passenger != null) ...[const SizedBox(height: Space.sm), _passengerCard(passenger)],
+        if (paidInAppNote(ride) case final note?) ...[
+          const SizedBox(height: Space.sm),
+          InlineMessage(note),
+        ],
+        if (ride.passengerNote != null) ...[
+          const SizedBox(height: Space.sm),
+          InlineMessage('Uwagi: ${ride.passengerNote}'),
+        ],
+        const SizedBox(height: Space.sm),
         Row(
           children: [
             Expanded(child: NavigateButton(target: navigationTarget(ride).toLatLng())),
             if (driverCanCancel(ride)) ...[
-              const SizedBox(width: 8),
+              const SizedBox(width: Space.xs),
               IconButton(
                 tooltip: 'Anuluj kurs',
                 icon: const Icon(Icons.cancel_outlined),
@@ -386,7 +311,7 @@ class RidePanel extends ConsumerWidget {
           ],
         ),
         if (step != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.xs),
           FilledButton(
             onPressed: busy ? null : () => runAction(context, controller.advance),
             child: Text(step.label),
@@ -449,7 +374,7 @@ class NavigateButton extends StatelessWidget {
         child: const Text('Waze'),
       ),
     ],
-    builder: (context, controller, _) => OutlinedButton.icon(
+    builder: (context, controller, _) => FilledButton.tonalIcon(
       onPressed: () => controller.isOpen ? controller.close() : controller.open(),
       icon: const Icon(Icons.navigation),
       label: const Text('Nawiguj'),
@@ -481,22 +406,16 @@ class _RatePassengerState extends ConsumerState<_RatePassenger> {
       children: [
         Text(
           'Kurs zakończony · ${formatMoney(widget.ride.price)}',
-          style: theme.textTheme.titleLarge,
+          style: theme.textTheme.headlineSmall,
         ),
-        const SizedBox(height: 8),
-        Text(name == null ? 'Oceń pasażera' : 'Oceń pasażera: $name', textAlign: TextAlign.center),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var star = 1; star <= 5; star++)
-              IconButton(
-                tooltip: '$star/5',
-                iconSize: 40,
-                color: Colors.amber.shade700,
-                icon: Icon(star <= _stars ? Icons.star_rounded : Icons.star_outline_rounded),
-                onPressed: () => setState(() => _stars = star),
-              ),
-          ],
+        const SizedBox(height: Space.xs),
+        Text(
+          name == null ? 'Oceń pasażera' : 'Oceń pasażera: $name',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge,
+        ),
+        Center(
+          child: RatingStars(value: _stars, onChanged: (star) => setState(() => _stars = star)),
         ),
         Row(
           children: [
@@ -527,38 +446,25 @@ class _Addresses extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    Widget line(IconData icon, Color color, String text, {bool bold = false}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: bold ? const TextStyle(fontWeight: FontWeight.w600) : null,
-            ),
-          ),
-        ],
-      ),
-    );
+    final scheme = Theme.of(context).colorScheme;
+    final base = Theme.of(context).textTheme.bodyLarge!;
+    final bold = base.copyWith(fontWeight: FontWeight.w700);
     return Column(
       children: [
-        line(
-          Icons.trip_origin,
-          theme.colorScheme.primary,
-          ride.pickup.address,
-          bold: !highlightDestination,
+        IconLine(
+          icon: Icons.trip_origin,
+          color: scheme.primary,
+          text: ride.pickup.address,
+          style: highlightDestination ? base : bold,
+          maxLines: 2,
         ),
-        line(
-          Icons.place,
-          theme.colorScheme.error,
-          ride.destination.address,
-          bold: highlightDestination,
+        const SizedBox(height: Space.xxs),
+        IconLine(
+          icon: Icons.place,
+          color: scheme.error,
+          text: ride.destination.address,
+          style: highlightDestination ? bold : base,
+          maxLines: 2,
         ),
       ],
     );

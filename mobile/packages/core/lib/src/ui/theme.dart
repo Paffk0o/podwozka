@@ -174,7 +174,11 @@ ThemeData podwozkaTheme(Brightness brightness, {bool compact = false}) {
       backgroundColor: scheme.surfaceContainer,
       indicatorColor: scheme.secondaryContainer,
       surfaceTintColor: Colors.transparent,
-      labelTextStyle: WidgetStatePropertyAll(textTheme.labelMedium),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface)
+            : textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+      ),
     ),
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: scheme.surfaceContainer,
