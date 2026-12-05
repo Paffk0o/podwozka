@@ -4,18 +4,25 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from app.core.keycloak_admin import IdentityAdminError
-from app.modules.drivers.storage import SignedUpload
+from app.modules.drivers.storage import SignedUpload, StoredBlob
 from app.modules.payments.gateway import CreatedIntent, PaymentGatewayError
 from app.modules.rides.schemas import PaymentMethod
 
 
 class FakeStorage:
+    """`uploaded` = paths the app PUT a file to (as announced); `blobs` overrides what is
+    stored at a path (e.g. a wrong type or size)."""
+
     def __init__(self) -> None:
         self.uploaded: set[str] = set()
+        self.blobs: dict[str, StoredBlob] = {}
+        self.announced: dict[str, str] = {}
+        self.deleted: list[str] = []
 
     def upload_url(self, path: str, content_type: str, ttl: timedelta) -> SignedUpload:
+        self.announced[path] = content_type
         return SignedUpload(
-            url=f"https://blob.test/{path}?sp=cw",
+            url=f"https://blob.test/{path}?sp=c",
             headers={"x-ms-blob-type": "BlockBlob", "Content-Type": content_type},
             expires_at=datetime.now(UTC) + ttl,
         )
@@ -23,8 +30,17 @@ class FakeStorage:
     def view_url(self, path: str, ttl: timedelta) -> tuple[str, datetime]:
         return f"https://blob.test/{path}?sp=r", datetime.now(UTC) + ttl
 
-    async def exists(self, path: str) -> bool:
-        return path in self.uploaded
+    async def stat(self, path: str) -> StoredBlob | None:
+        if path in self.blobs:
+            return self.blobs[path]
+        if path in self.uploaded:
+            return StoredBlob(size_bytes=1000, content_type=self.announced.get(path))
+        return None
+
+    async def delete(self, path: str) -> None:
+        self.deleted.append(path)
+        self.uploaded.discard(path)
+        self.blobs.pop(path, None)
 
     async def ensure_container(self) -> None:
         return None

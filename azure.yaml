@@ -10,7 +10,9 @@ services:
   # Order matters: azd deploys services one by one (api, keycloak, postgres, worker, admin);
   # the migration hook is attached to `worker`, after the database runs its real image. The
   # admin panel goes last: it only serves static files, and a failure there must not stop
-  # the migrations. CI (deploy.yml) deploys api, keycloak, worker and admin — never postgres.
+  # the migrations. CI (deploy.yml) does NOT use this hook: it builds the image, runs migrations
+  # (run_migrations.py with MIGRATION_IMAGE) BEFORE switching api/worker to it, then azd-deploys
+  # keycloak and admin — never postgres. The hook serves `azd up` / `azd deploy` by hand.
   api:
     project: ./backend
     language: python

@@ -1,7 +1,8 @@
 name: Deploy staging
 
-# After a green CI run on main: build images, `azd deploy` to Azure Container Apps, then the
-# postdeploy hook runs migrations + seed (Container Apps Job). Infrastructure changes
+# After a green CI run on main: build and push the backend image, run migrations + seed with it
+# (Container Apps Job), switch ca-api/ca-worker to it, `azd deploy` Keycloak and the admin panel,
+# then smoke-test /health. Infrastructure changes
 # (infra/azure) are applied by hand with `azd provision` — see README, "Staging na Azure".
 on:
   workflow_run:
@@ -70,13 +71,43 @@ jobs:
           azd env set MIGRATION_JOB_NAME job-migrate
           az config set extension.use_dynamic_install=yes_without_prompt
 
-      # Never the postgres service: a new revision would overlap the running database on the
-      # same data volume. Worker's postdeploy hook runs migrations + seed, so the backend is
-      # consistent before the admin panel (static files only) goes out; a failed panel
-      # deployment then cannot leave the API on a new image with an old database schema.
-      - name: azd deploy api, keycloak, worker (+ migrations), admin
+      # Order (never the postgres service: a new revision would overlap the running database
+      # on the same data volume):
+      #   1. build + push the backend image (tag = commit SHA), nothing runs it yet;
+      #   2. migrations + seed (Container Apps Job) with that image - a failure stops the deploy
+      #      while the API and worker still run the old image on the old schema;
+      #   3. switch api and worker to the new image;
+      #   4. keycloak, admin panel (azd deploy);
+      #   5. smoke test of /health - a dead API fails the job.
+      - name: Build and push backend image
         run: |
-          azd deploy api --no-prompt
+          registry="${{ vars.AZURE_CONTAINER_REGISTRY_ENDPOINT }}"
+          az acr login --name "${registry%%.*}"
+          image="$registry/podwozka/podwozka-api-$AZURE_ENV_NAME:${GITHUB_SHA::12}"
+          docker build -t "$image" backend
+          docker push "$image"
+          echo "BACKEND_IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Migrations + seed (before the new API goes live)
+        env:
+          AZURE_RESOURCE_GROUP: rg-podwozka-${{ vars.AZURE_ENV_NAME }}
+          API_APP_NAME: ca-api
+          MIGRATION_JOB_NAME: job-migrate
+          MIGRATION_IMAGE: ${{ env.BACKEND_IMAGE }}
+        run: python3 infra/azure/hooks/run_migrations.py
+
+      - name: Switch api and worker to the new image
+        run: |
+          group="rg-podwozka-$AZURE_ENV_NAME"
+          az containerapp update -g "$group" -n ca-api --image "$BACKEND_IMAGE" -o none
+          az containerapp update -g "$group" -n ca-worker --image "$BACKEND_IMAGE" -o none
+
+      - name: azd deploy keycloak, admin
+        run: |
           azd deploy keycloak --no-prompt
-          azd deploy worker --no-prompt
           azd deploy admin --no-prompt
+
+      - name: Smoke test /health
+        run: |
+          fqdn=$(az containerapp show -g "rg-podwozka-$AZURE_ENV_NAME" -n ca-api --query properties.configuration.ingress.fqdn -o tsv)
+          curl -fsS --retry 10 --retry-delay 10 --retry-all-errors "https://$fqdn/health"

@@ -33,6 +33,7 @@ class TrackedRide {
     this.publishableKey,
     this.paymentPhase = PaymentPhase.idle,
     this.paymentMessage,
+    this.subject,
   });
 
   final Ride ride;
@@ -42,6 +43,9 @@ class TrackedRide {
   final String? publishableKey;
   final PaymentPhase paymentPhase;
   final String? paymentMessage;
+
+  /// `sub` of the account this ride was loaded for — another account never gets it.
+  final String? subject;
 
   bool get canRetryPayment => clientSecret != null && publishableKey != null;
   final LatLng? driverLocation;
@@ -68,6 +72,7 @@ class TrackedRide {
     publishableKey: publishableKey,
     paymentPhase: paymentPhase ?? this.paymentPhase,
     paymentMessage: paymentMessage != null ? paymentMessage() : this.paymentMessage,
+    subject: subject,
   );
 }
 
@@ -77,11 +82,22 @@ class TrackedRide {
 /// Live: every active ride (also reservations) is subscribed on the WebSocket; a status change
 /// re-reads the ride via REST (REST is the source of truth), a position event updates the map.
 /// After every reconnect the state is reloaded from REST.
+///
+/// REST answers may arrive out of order (the API has no version field): every read gets a
+/// sequence number and an answer older than one already applied is dropped. A read only
+/// replaces the ride in the latest state — the PaymentSheet phase is moved by the sheet alone,
+/// so a late answer can never bring it back to [PaymentPhase.presenting].
 class ActiveRideController extends AsyncNotifier<TrackedRide?> {
+  // Riverpod 3.5 keeps the notifier across rebuilds, so these survive a reload.
+  int _requested = 0;
+  int _applied = 0;
+  int _sheets = 0;
+
   @override
   Future<TrackedRide?> build() async {
     final repo = ref.watch(passengerRepositoryProvider);
     final socket = ref.watch(podwozkaSocketProvider);
+    final subject = ref.watch(sessionSubjectProvider);
 
     final events = socket.events.listen(_onEvent);
     var wasConnected = socket.isConnected;
@@ -95,26 +111,37 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
       unawaited(states.cancel());
     });
 
+    final seq = ++_requested;
     final rides = await repo.activeRides();
     for (final ride in rides) {
       socket.subscribeRide(ride.id);
     }
+    final latest = state.value;
+    // Another account signed in: nothing of the previous one survives.
+    final previous = latest != null && latest.subject == subject ? latest : null;
+    // A newer read (or a newly ordered ride) was applied while this one was in flight.
+    if (previous != null && _applied > seq) return previous;
+    if (seq > _applied) _applied = seq; // reads started before this one are older
     final ongoing = rides.where((r) => isOngoing(r)).firstOrNull;
-    final keepFinished = state.value;
     if (ongoing == null) {
       // A finished ride waiting for the summary/rating survives reloads.
-      return keepFinished != null && keepFinished.stage.isFinished ? keepFinished : null;
+      return previous != null && previous.stage.isFinished ? previous : null;
     }
-    final fresh = TrackedRide(ride: ongoing, driverLocation: ongoing.driver?.location?.toLatLng());
+    final fresh = TrackedRide(
+      ride: ongoing,
+      driverLocation: ongoing.driver?.location?.toLatLng(),
+      subject: subject,
+    );
     // A reload (e.g. after a reconnect) must not lose the PaymentSheet data of this ride.
-    if (keepFinished != null && keepFinished.ride.id == ongoing.id) {
+    if (previous != null && previous.ride.id == ongoing.id) {
       return TrackedRide(
         ride: ongoing,
         driverLocation: fresh.driverLocation,
-        clientSecret: keepFinished.clientSecret,
-        publishableKey: keepFinished.publishableKey,
-        paymentPhase: keepFinished.paymentPhase,
-        paymentMessage: keepFinished.paymentMessage,
+        clientSecret: previous.clientSecret,
+        publishableKey: previous.publishableKey,
+        paymentPhase: previous.paymentPhase,
+        paymentMessage: previous.paymentMessage,
+        subject: subject,
       );
     }
     return fresh;
@@ -124,11 +151,14 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
   /// the PaymentSheet opens right away.
   void track(Ride ride, {StripePaymentInit? payment}) {
     ref.read(podwozkaSocketProvider).subscribeRide(ride.id);
+    _applied = ++_requested; // reads still in flight are about what was shown before
+    _sheets++; // a sheet still open belongs to what was shown before
     state = AsyncData(
       TrackedRide(
         ride: ride,
         clientSecret: payment?.clientSecret,
         publishableKey: payment?.publishableKey,
+        subject: ref.read(sessionSubjectProvider),
       ),
     );
     if (payment != null) unawaited(payNow());
@@ -136,6 +166,8 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
 
   /// Opens the PaymentSheet for the tracked ride (also a retry with the same `client_secret`).
   /// The outcome only moves the UI; the payment itself is confirmed by `ride.payment`.
+  /// Whatever happens in the sheet (also an unexpected error), the phase leaves
+  /// [PaymentPhase.presenting], so the passenger can always try again.
   Future<void> payNow({Brightness? brightness}) async {
     final current = state.value;
     final secret = current?.clientSecret;
@@ -143,16 +175,16 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
     if (current == null || secret == null || key == null) return;
     if (current.paymentPhase == PaymentPhase.presenting) return;
     final rideId = current.ride.id;
+    final sheet = ++_sheets;
     state = AsyncData(
       current.copyWith(paymentPhase: PaymentPhase.presenting, paymentMessage: () => null),
     );
-    final result = await ref
-        .read(paymentSheetServiceProvider)
-        .pay(
-          clientSecret: secret,
-          publishableKey: key,
-          brightness: brightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness,
-        );
+    final result = await _presentSheet(
+      clientSecret: secret,
+      publishableKey: key,
+      brightness: brightness,
+    );
+    if (!ref.mounted || sheet != _sheets) return;
     final latest = state.value;
     if (latest == null || latest.ride.id != rideId) return;
     state = AsyncData(switch (result) {
@@ -175,20 +207,41 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
     }
   }
 
+  /// Never throws: any error (not only Stripe's) ends as [PaymentSheetFailed].
+  Future<PaymentSheetResult> _presentSheet({
+    required String clientSecret,
+    required String publishableKey,
+    Brightness? brightness,
+  }) async {
+    try {
+      return await ref
+          .read(paymentSheetServiceProvider)
+          .pay(
+            clientSecret: clientSecret,
+            publishableKey: publishableKey,
+            brightness: brightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness,
+          );
+    } on Object {
+      return const PaymentSheetFailed(paymentSheetGenericError);
+    }
+  }
+
   Future<void> refresh() async {
     final current = state.value;
     if (current == null) return;
+    final seq = ++_requested;
     final ride = await ref.read(passengerRepositoryProvider).ride(current.ride.id);
-    _apply(current.copyWith(ride: ride, driverLocation: ride.driver?.location?.toLatLng()));
+    _applySnapshot(seq, ride, withDriverLocation: true);
   }
 
   Future<void> cancel({String? reason}) async {
     final current = state.value;
     if (current == null) return;
+    final seq = ++_requested;
     final ride = await ref
         .read(passengerRepositoryProvider)
         .cancel(current.ride.id, reason: reason);
-    _apply(current.copyWith(ride: ride));
+    _applySnapshot(seq, ride);
   }
 
   Future<void> rateDriver({required int stars, String? comment}) async {
@@ -197,14 +250,34 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
     await ref
         .read(passengerRepositoryProvider)
         .rateDriver(current.ride.id, stars: stars, comment: comment);
-    state = AsyncData(current.copyWith(rated: true));
+    if (!ref.mounted) return;
+    final latest = state.value;
+    if (latest == null || latest.ride.id != current.ride.id) return;
+    state = AsyncData(latest.copyWith(rated: true));
   }
 
   /// Leaves the summary screen → back to ordering.
   void dismiss() {
     final current = state.value;
     if (current != null) ref.read(podwozkaSocketProvider).unsubscribeRide(current.ride.id);
+    _applied = ++_requested; // reads still in flight must not bring the ride back
+    _sheets++;
     state = const AsyncData(null);
+  }
+
+  /// Puts a REST answer into the latest state — unless a newer answer was applied already
+  /// or the ride is no longer the one shown.
+  void _applySnapshot(int seq, Ride ride, {bool withDriverLocation = false}) {
+    if (!ref.mounted || seq < _applied) return;
+    final latest = state.value;
+    if (latest == null || latest.ride.id != ride.id) return;
+    _applied = seq;
+    _apply(
+      latest.copyWith(
+        ride: ride,
+        driverLocation: withDriverLocation ? ride.driver?.location?.toLatLng() : null,
+      ),
+    );
   }
 
   void _apply(TrackedRide next) {
@@ -223,11 +296,13 @@ class ActiveRideController extends AsyncNotifier<TrackedRide?> {
   }
 
   Future<void> _reload() async {
+    if (!ref.mounted) return;
     if (state.value?.stage.isFinished ?? false) return;
     ref.invalidateSelf();
   }
 
   void _onEvent(WsEvent event) {
+    if (!ref.mounted) return;
     final current = state.value;
     switch (event) {
       case DriverLocationChanged(:final rideId, :final lat, :final lng, :final etaSeconds)

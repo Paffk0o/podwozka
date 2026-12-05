@@ -16,6 +16,7 @@ from app.modules.drivers.models import DriverDocument as DocumentRow
 from app.modules.drivers.models import DriverProfile as ProfileRow
 from app.modules.drivers.models import Vehicle as VehicleRow
 from app.modules.drivers.schemas import (
+    MAX_DOCUMENT_BYTES,
     DocumentStatus,
     DocumentType,
     DocumentUploadRequest,
@@ -25,13 +26,13 @@ from app.modules.drivers.schemas import (
     DriverProfile,
     DriverStatus,
 )
-from app.modules.drivers.storage import DocumentStorage
+from app.modules.drivers.storage import DocumentStorage, StoredBlob
 from app.modules.regions import service as regions_service
 from app.modules.rides.schemas import RideDriverInfo, Vehicle
 from app.modules.users import service as users_service
 from app.modules.users.models import User
 
-UPLOAD_LINK_TTL = timedelta(minutes=15)
+UPLOAD_LINK_TTL = timedelta(minutes=5)
 VIEW_LINK_TTL = timedelta(minutes=5)
 REQUIRED_DOCUMENTS = frozenset(DocumentType)
 EDITABLE = frozenset({DriverStatus.DRAFT, DriverStatus.REJECTED})
@@ -156,13 +157,23 @@ async def create_upload_slot(
 async def complete_upload(
     session: AsyncSession, principal: Principal, document_id: uuid.UUID, storage: DocumentStorage
 ) -> DocumentRow:
+    # Locked like in create_upload_slot/submit: no document changes once the application is sent.
+    profile = await require_profile(session, principal.sub, for_update=True)
     document = await session.get(DocumentRow, document_id)
     if document is None or document.driver_id != principal.sub:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
     if document.status != DocumentStatus.AWAITING_UPLOAD:
         return document  # idempotent: already confirmed
-    if not await storage.exists(document.blob_path):
+    if profile.status not in EDITABLE:
+        raise _conflict("Dokumenty można wysyłać tylko do wniosku w przygotowaniu")
+    blob = await storage.stat(document.blob_path)
+    if blob is None:
         raise _conflict("Plik nie został jeszcze wysłany")
+    problem = _invalid_blob(blob, document.content_type)
+    if problem is not None:
+        # Removed, so the same link (create-only, still valid) can upload a correct file.
+        await storage.delete(document.blob_path)
+        raise _unprocessable(problem)
     now = datetime.now(UTC)
     older = await session.execute(
         select(DocumentRow).where(
@@ -176,8 +187,18 @@ async def complete_upload(
         row.replaced_at = now
     document.status = DocumentStatus.UPLOADED
     document.uploaded_at = now
+    document.size_bytes = blob.size_bytes
     await session.commit()
     return document
+
+
+def _invalid_blob(blob: StoredBlob, declared_content_type: str) -> str | None:
+    """The upload link cannot limit what is sent, so the stored file is checked afterwards."""
+    if not 0 < blob.size_bytes <= MAX_DOCUMENT_BYTES:
+        return "Plik jest pusty albo większy niż 10 MB"
+    if blob.content_type != declared_content_type:
+        return f"Typ pliku nie zgadza się z zadeklarowanym ({declared_content_type})"
+    return None
 
 
 async def submit_application(session: AsyncSession, principal: Principal) -> ProfileRow:
@@ -239,15 +260,25 @@ async def reject(session: AsyncSession, user_id: str, reason: str) -> ProfileRow
 
 
 async def suspend(session: AsyncSession, user_id: str, reason: str) -> ProfileRow:
+    """Takes effect immediately: offline, offers move on, assigned rides are released
+    (see `release_rides_of_suspended_driver`; refused while a ride is in progress)."""
+    from app.modules.dispatch import service as dispatch  # avoid an import cycle
+    from app.modules.rides import driver_service as driver_rides
+    from app.modules.rides import service as rides
+
     profile = await require_profile(session, user_id, for_update=True)
     if profile.status != DriverStatus.APPROVED:
         raise _conflict("Zawiesić można tylko zatwierdzonego kierowcę")
+    await driver_rides.release_rides_of_suspended_driver(session, user_id)
     profile.status = DriverStatus.SUSPENDED
     profile.status_reason = reason
     profile.suspended_at = datetime.now(UTC)
     profile.online = False
     profile.online_changed_at = profile.suspended_at
-    await session.commit()
+    region_id = profile.region_id
+    await rides.commit(session)
+    await dispatch.withdraw_driver(session, user_id, region_id)
+    await session.refresh(profile)
     return profile
 
 

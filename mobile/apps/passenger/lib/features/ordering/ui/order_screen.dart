@@ -98,6 +98,12 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
     final quote = order.quote;
     final pickup = order.pickup;
     final destination = order.destination;
+    final available =
+        ref.watch(availablePaymentMethodsProvider).value ?? const [PaymentMethod.cash];
+    final method = available.contains(order.paymentMethod)
+        ? order.paymentMethod
+        : PaymentMethod.cash;
+    final paymentError = paymentScheduleError(method, order.scheduledAt);
     final route = decodePolyline(quote?.routePolyline);
     final scheme = Theme.of(context).colorScheme;
     final ready = pickup != null && destination != null;
@@ -172,7 +178,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             // Pinned below the scrolling content — always visible.
             footer: ready
                 ? FilledButton.icon(
-                    onPressed: order.canOrder ? _order : null,
+                    onPressed: order.canOrder && paymentError == null ? _order : null,
                     icon: order.submitting
                         ? const SizedBox.square(
                             dimension: 20,
@@ -224,7 +230,11 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                   const SizedBox(height: Space.sm),
                   const _PaymentMethods(),
                 ],
-                if (order.error != null) ...[
+                if (ready && paymentError != null) ...[
+                  const SizedBox(height: Space.sm),
+                  InlineMessage(paymentError, kind: InlineMessageKind.error),
+                ],
+                if (order.error != null && order.error != paymentError) ...[
                   const SizedBox(height: Space.sm),
                   InlineMessage(order.error!, kind: InlineMessageKind.error),
                 ],

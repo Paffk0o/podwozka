@@ -102,6 +102,34 @@ void main() {
     expect(find.text('Anuluj przejazd'), findsOneWidget);
   });
 
+  testWidgets('card with a pickup over 4 days ahead: message and the order button is off', (
+    tester,
+  ) async {
+    final repo = FakePassengerRepository()
+      ..methods = [PaymentMethod.cash, PaymentMethod.card, PaymentMethod.blik];
+    final container = await pumpHome(tester, repo);
+    final controller = container.read(orderControllerProvider.notifier);
+    controller.setDestination(krakow);
+    await tester.pump(const Duration(milliseconds: 300));
+    controller
+      ..setPaymentMethod(PaymentMethod.card)
+      ..setSchedule(DateTime.now().add(const Duration(days: 6)));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('najwyżej 4 dni'), findsOneWidget);
+    final button = find.ancestor(
+      of: find.textContaining('Zarezerwuj na'),
+      matching: find.bySubtype<ButtonStyleButton>(),
+    );
+    expect(tester.widget<ButtonStyleButton>(button).onPressed, isNull);
+
+    controller.setPaymentMethod(PaymentMethod.blik);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('najwyżej 4 dni'), findsNothing);
+    expect(tester.widget<ButtonStyleButton>(button).onPressed, isNotNull);
+  });
+
   testWidgets('after a restart the ongoing ride is shown with the driver and ETA', (tester) async {
     final repo = FakePassengerRepository()
       ..active = [aRide(status: RideStatus.driverArriving, driver: jan)];

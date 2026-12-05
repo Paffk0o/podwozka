@@ -1090,20 +1090,13 @@
             "description": "Dokument nie istnieje"
           },
           "409": {
-            "description": "Pliku nie ma jeszcze w magazynie"
+            "description": "Pliku nie ma jeszcze w magazynie / wniosek jest już wysłany"
+          },
+          "422": {
+            "description": "Plik pusty, większy niż 10 MB albo innego typu niż zadeklarowany"
           },
           "503": {
             "description": "Magazyn dokumentów nie jest skonfigurowany"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       }
@@ -2140,6 +2133,7 @@
           "admin"
         ],
         "summary": "Zawieś kierowcę",
+        "description": "Działa od razu: kierowca przechodzi offline, jego oferty idą do kolejnych kierowców, przyjęte rezerwacje wracają na giełdę, a nierozpoczęte kursy są anulowane (pasażer dostaje powiadomienie). Niedozwolone, gdy kierowca ma kurs w toku.",
         "operationId": "admin_suspend_driver",
         "security": [
           {
@@ -2182,7 +2176,7 @@
             "description": "Kierowca / wniosek nie istnieje"
           },
           "409": {
-            "description": "Niedozwolone w obecnym statusie wniosku"
+            "description": "Kierowca nie jest zatwierdzony albo ma kurs w toku"
           },
           "422": {
             "description": "Validation Error",
