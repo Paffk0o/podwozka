@@ -48,7 +48,8 @@ async def perform_action(
     actor = service.Actor(driver_id, service.ActorRole.DRIVER)
     service.transition(session, ride, ACTION_TARGETS[action], actor)
     if action == DriverRideAction.COMPLETE:
-        await earnings.record_completed_ride(session, ride)
+        # Cash and BLIK (charged at order) now; card after the capture webhook (`paid`).
+        await earnings.record_if_earned(session, ride)
     if action == DriverRideAction.ARRIVED:
         notify(
             session,
