@@ -370,8 +370,8 @@ class DocumentRow extends StatelessWidget {
 }
 
 /// „label … value” line with a divider underneath (earnings, summaries). Figma „Info row”.
-class InfoRow extends StatelessWidget {
-  const InfoRow({required this.label, required this.value, super.key});
+class LabelValueRow extends StatelessWidget {
+  const LabelValueRow({required this.label, required this.value, super.key});
 
   final String label;
   final String value;

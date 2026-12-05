@@ -163,8 +163,8 @@ void main() {
     });
   });
 
-  testWidgets('InfoRow shows label and value', (tester) async {
-    await _pump(tester, const InfoRow(label: 'Pobrana gotówka', value: '412,50 zł'));
+  testWidgets('LabelValueRow shows label and value', (tester) async {
+    await _pump(tester, const LabelValueRow(label: 'Pobrana gotówka', value: '412,50 zł'));
     expect(find.text('Pobrana gotówka'), findsOneWidget);
     expect(find.text('412,50 zł'), findsOneWidget);
   });
@@ -271,7 +271,7 @@ void main() {
         tester,
         NavigationBar(
           selectedIndex: 0,
-          destinations: [
+          destinations: const [
             NavigationDestination(icon: Icon(Icons.local_taxi), label: 'Praca'),
             NavigationDestination(icon: Icon(Icons.event), label: 'Giełda'),
           ],

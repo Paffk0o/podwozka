@@ -74,9 +74,12 @@ class EarningsScreen extends ConsumerWidget {
                     amount: formatMoney(value.net),
                     caption: '${value.ridesCount} ${ridesWord(value.ridesCount)}',
                   ),
-                  InfoRow(label: 'Wartość kursów (brutto)', value: formatMoney(value.gross)),
-                  InfoRow(label: 'Prowizja Podwózki', value: '− ${formatMoney(value.commission)}'),
-                  InfoRow(label: 'Pobrana gotówka', value: formatMoney(value.cashCollected)),
+                  LabelValueRow(label: 'Wartość kursów (brutto)', value: formatMoney(value.gross)),
+                  LabelValueRow(
+                    label: 'Prowizja Podwózki',
+                    value: '− ${formatMoney(value.commission)}',
+                  ),
+                  LabelValueRow(label: 'Pobrana gotówka', value: formatMoney(value.cashCollected)),
                   if (value.commissionDueFromCash > 0) ...[
                     const SizedBox(height: Space.sm),
                     InlineMessage(
@@ -88,7 +91,7 @@ class EarningsScreen extends ConsumerWidget {
                   const SizedBox(height: Space.md),
                   Text('Kursy', style: theme.textTheme.titleLarge),
                   for (final entry in value.items)
-                    InfoRow(
+                    LabelValueRow(
                       label:
                           '${formatDateTime(entry.completedAt)} · '
                           '${entry.paymentMethod == PaymentMethod.cash ? 'gotówka' : 'online'}',
