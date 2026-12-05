@@ -363,7 +363,7 @@ async def offer_schema(session: AsyncSession, offer: OfferRow) -> RideOffer:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ride not found")
     return RideOffer(
         id=offer.id,
-        ride=await rides.to_schema(session, ride, "driver"),
+        ride=await rides.to_schema(session, ride, "driver_preview"),
         pickup_distance_m=offer.pickup_distance_m,
         pickup_eta_s=offer.pickup_eta_s,
         expires_at=offer.expires_at,

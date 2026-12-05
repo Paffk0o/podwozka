@@ -185,7 +185,7 @@ async def decline_offer(driver: ApprovedDriverDep, session: SessionDep, offer_id
 )
 async def list_scheduled_board(driver: ApprovedDriverDep, session: SessionDep) -> list[Ride]:
     return [
-        await rides_service.to_schema(session, ride, "driver")
+        await rides_service.to_schema(session, ride, "driver_preview")
         for ride in await reservations.board(session, driver)
     ]
 
