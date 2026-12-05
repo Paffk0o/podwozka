@@ -1,7 +1,8 @@
 name: Deploy staging
 
-# After a green CI run on main: build images, `azd deploy` to Azure Container Apps, then the
-# postdeploy hook runs migrations + seed (Container Apps Job). Infrastructure changes
+# After a green CI run on main: build and push the backend image, run migrations + seed with it
+# (Container Apps Job), switch ca-api/ca-worker to it, `azd deploy` Keycloak and the admin panel,
+# then smoke-test /health. Infrastructure changes
 # (infra/azure) are applied by hand with `azd provision` — see README, "Staging na Azure".
 on:
   workflow_run:
@@ -108,5 +109,5 @@ jobs:
 
       - name: Smoke test /health
         run: |
-          fqdn=$(az containerapp show -g "rg-podwozka-$AZURE_ENV_NAME" -n ca-api             --query properties.configuration.ingress.fqdn -o tsv)
+          fqdn=$(az containerapp show -g "rg-podwozka-$AZURE_ENV_NAME" -n ca-api --query properties.configuration.ingress.fqdn -o tsv)
           curl -fsS --retry 10 --retry-delay 10 --retry-all-errors "https://$fqdn/health"
