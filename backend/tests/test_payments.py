@@ -18,15 +18,17 @@ from sqlalchemy import func, select, update
 from app.core.config import get_settings
 from app.core.db import get_sessionmaker
 from app.core.redis import get_redis
+from app.modules.earnings import service as earnings
+from app.modules.earnings.models import LedgerEntry
 from app.modules.payments import service as payments
 from app.modules.payments.gateway import get_payment_gateway, set_payment_gateway
 from app.modules.payments.models import Payment, StripeEvent
 from app.modules.rides import service as rides
 from app.modules.rides.models import Ride, RideEvent
-from app.modules.rides.schemas import PaymentStatus
+from app.modules.rides.schemas import PaymentMethod, PaymentStatus
 from tests.conftest import KRAKOW, WIELICZKA, TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver
-from tests.fakes import FakePaymentGateway
+from tests.fakes import FakePaymentGateway, FakeQueue
 from tests.test_ride_in_progress import act, drive_to_completion
 
 pytestmark = pytest.mark.usefixtures("seeded")
@@ -98,6 +100,29 @@ async def order(
     )
     assert response.status_code == 201, response.text
     return response.json()  # type: ignore[no-any-return]
+
+
+async def accepted_card_ride(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    make_token: TokenFactory,
+) -> tuple[str, str, dict[str, str]]:
+    """A card ride, hold authorized, accepted by driver d1: (ride_id, intent_id, d1 headers)."""
+    await make_driver("d1")
+    created = await order(client, passenger_headers, "card")
+    ride_id, intent_id = created["ride"]["id"], created["payment"]["payment_intent_id"]
+    await send(client, intent_event("payment_intent.amount_capturable_updated", intent_id))
+    headers = driver_headers(make_token, "d1")
+    offer = (await current(client, headers))["pending_offer"]
+    accepted = await client.post(f"/drivers/me/offers/{offer['id']}/accept", headers=headers)
+    assert accepted.status_code == 200, accepted.text
+    return ride_id, intent_id, headers
+
+
+async def ledger_entries(ride_id: str) -> list[LedgerEntry]:
+    async with get_sessionmaker()() as session:
+        result = await session.execute(select(LedgerEntry).where(LedgerEntry.ride_id == ride_id))
+        return list(result.scalars())
 
 
 async def ride_state(client: AsyncClient, headers: dict[str, str], ride_id: str) -> Any:
@@ -515,3 +540,186 @@ async def test_start_payment_refuses_without_stripe() -> None:
         with pytest.raises(HTTPException) as error:
             await payments.start_payment(session, Ride(id=uuid.uuid4(), price=1000))
     assert error.value.status_code == 422
+
+
+# --- card hold expiry (the hold lasts days, a reservation can be weeks ahead) ---
+
+
+async def test_card_reservation_beyond_the_hold_window_is_refused(
+    client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
+) -> None:
+    when = datetime.now(UTC) + payments.CARD_HOLD_MAX_AHEAD + timedelta(hours=2)
+    body = {"pickup": WIELICZKA, "destination": KRAKOW, "scheduled_at": when.isoformat()}
+    quote = await client.post("/quotes", headers=passenger_headers, json=body)
+    assert quote.status_code == 201, quote.text
+    card = {"quote_id": quote.json()["id"], "payment_method": "card"}
+    refused = await client.post("/rides", headers=passenger_headers, json=card)
+    assert refused.status_code == 422
+    assert "4 dni" in refused.json()["detail"]
+    assert gateway.intents == {}  # no hold was placed
+    # The quote stays usable with a method that does not expire.
+    blik = await client.post(
+        "/rides", headers=passenger_headers, json={**card, "payment_method": "blik"}
+    )
+    assert blik.status_code == 201, blik.text
+
+
+async def test_card_reservation_within_the_hold_window_is_accepted(
+    client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
+) -> None:
+    within = payments.CARD_HOLD_MAX_AHEAD - timedelta(hours=1)
+    created = await order(client, passenger_headers, "card", scheduled_in=within)
+    assert created["ride"]["status"] == "requested"
+    assert len(gateway.intents) == 1
+
+
+def test_card_horizon_applies_only_to_card_reservations() -> None:
+    now = datetime.now(UTC)
+    far = now + timedelta(days=10)
+    payments.check_card_horizon(PaymentMethod.BLIK, far, now)
+    payments.check_card_horizon(PaymentMethod.CASH, far, now)
+    payments.check_card_horizon(PaymentMethod.CARD, None, now)  # a ride "now"
+    with pytest.raises(HTTPException) as error:
+        payments.check_card_horizon(PaymentMethod.CARD, far, now)
+    assert error.value.status_code == 422
+
+
+async def test_cancelled_hold_cancels_an_accepted_ride(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    make_token: TokenFactory,
+    gateway: FakePaymentGateway,
+    task_queue: FakeQueue,
+) -> None:
+    ride_id, intent_id, headers = await accepted_card_ride(client, passenger_headers, make_token)
+    # Stripe cancels the PaymentIntent on its own (the authorization expired).
+    ok = await send(client, intent_event("payment_intent.canceled", intent_id))
+    assert ok.status_code == 200
+    state = await ride_state(client, passenger_headers, ride_id)
+    assert (state["status"], state["payment_status"]) == ("cancelled_by_passenger", "cancelled")
+    assert state["cancel_reason"] == payments.PAYMENT_CANCELLED_REASON
+    assert gateway.calls == []  # nothing left to cancel in Stripe
+    assert "Kurs anulowany" in task_queue.push_titles("passenger-1")
+    assert "Kurs anulowany" in task_queue.push_titles("d1")
+    assert (await current(client, headers))["active_ride"] is None
+    assert (await act(client, headers, ride_id, "depart")).status_code == 409
+    async with get_sessionmaker()() as session:
+        last = (
+            (
+                await session.execute(
+                    select(RideEvent)
+                    .where(RideEvent.ride_id == ride_id)
+                    .order_by(RideEvent.id.desc())
+                )
+            )
+            .scalars()
+            .first()
+        )
+    assert last is not None and (last.actor_role, last.to_status) == (
+        "system",
+        "cancelled_by_passenger",
+    )
+
+
+async def test_cancelled_hold_cancels_a_reservation_on_the_board(
+    client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
+) -> None:
+    created = await order(client, passenger_headers, "card", scheduled_in=timedelta(hours=3))
+    ride_id, intent_id = created["ride"]["id"], created["payment"]["payment_intent_id"]
+    await send(client, intent_event("payment_intent.amount_capturable_updated", intent_id))
+    assert (await ride_state(client, passenger_headers, ride_id))["status"] == "scheduled"
+    await send(client, intent_event("payment_intent.canceled", intent_id))
+    state = await ride_state(client, passenger_headers, ride_id)
+    assert (state["status"], state["payment_status"]) == ("cancelled_by_passenger", "cancelled")
+
+
+async def test_cancelled_payment_of_an_unconfirmed_order_ends_it(
+    client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
+) -> None:
+    created = await order(client, passenger_headers, "card")
+    ride_id, intent_id = created["ride"]["id"], created["payment"]["payment_intent_id"]
+    await send(client, intent_event("payment_intent.canceled", intent_id))
+    state = await ride_state(client, passenger_headers, ride_id)
+    assert (state["status"], state["payment_status"]) == ("cancelled_by_passenger", "cancelled")
+
+
+async def test_cancelled_payment_during_the_ride_gives_no_earnings(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    make_token: TokenFactory,
+    gateway: FakePaymentGateway,
+) -> None:
+    ride_id, intent_id, headers = await accepted_card_ride(client, passenger_headers, make_token)
+    for action in ("depart", "arrived", "start"):
+        assert (await act(client, headers, ride_id, action)).status_code == 200
+    await send(client, intent_event("payment_intent.canceled", intent_id))
+    state = await ride_state(client, passenger_headers, ride_id)
+    # The passenger is not left on the road; the ride is never paid, so never credited.
+    assert (state["status"], state["payment_status"]) == ("in_progress", "cancelled")
+    assert (await act(client, headers, ride_id, "complete")).status_code == 200
+    assert gateway.calls == []  # nothing to capture
+    assert await ledger_entries(ride_id) == []
+
+
+async def test_card_earnings_are_recorded_only_after_capture(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    make_token: TokenFactory,
+    gateway: FakePaymentGateway,
+) -> None:
+    ride_id, intent_id, headers = await accepted_card_ride(client, passenger_headers, make_token)
+    done = await drive_to_completion(client, headers, ride_id)
+    assert (done["status"], done["payment_status"]) == ("completed", "authorized")
+    assert await ledger_entries(ride_id) == []  # held, not taken yet
+
+    await send(client, intent_event("payment_intent.succeeded", intent_id))
+    entries = await ledger_entries(ride_id)
+    assert len(entries) == 1
+    assert (entries[0].gross, entries[0].payment_method) == (done["price"], "card")
+    assert entries[0].completed_at == datetime.fromisoformat(done["completed_at"])
+    # A repeated confirmation (new event id) changes nothing.
+    await send(client, intent_event("payment_intent.succeeded", intent_id))
+    assert len(await ledger_entries(ride_id)) == 1
+
+
+async def test_blik_earnings_are_recorded_at_completion(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    make_token: TokenFactory,
+    gateway: FakePaymentGateway,
+) -> None:
+    await make_driver("d1")
+    created = await order(client, passenger_headers, "blik")
+    ride_id, intent_id = created["ride"]["id"], created["payment"]["payment_intent_id"]
+    await send(client, intent_event("payment_intent.succeeded", intent_id))  # charged at order
+    headers = driver_headers(make_token, "d1")
+    offer = (await current(client, headers))["pending_offer"]
+    await client.post(f"/drivers/me/offers/{offer['id']}/accept", headers=headers)
+    await drive_to_completion(client, headers, ride_id)
+    assert len(await ledger_entries(ride_id)) == 1
+    async with get_sessionmaker()() as session:
+        ride = await rides.get_ride_for_update(session, uuid.UUID(ride_id))
+        assert ride is not None
+        assert await earnings.record_if_earned(session, ride) is None  # already recorded
+        await session.rollback()
+
+
+async def test_cancelled_hold_withdraws_a_pending_offer(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    make_token: TokenFactory,
+    gateway: FakePaymentGateway,
+) -> None:
+    await make_driver("d1")
+    created = await order(client, passenger_headers, "card")
+    ride_id, intent_id = created["ride"]["id"], created["payment"]["payment_intent_id"]
+    await send(client, intent_event("payment_intent.amount_capturable_updated", intent_id))
+    headers = driver_headers(make_token, "d1")
+    offer = (await current(client, headers))["pending_offer"]
+    assert offer is not None
+    await send(client, intent_event("payment_intent.canceled", intent_id))
+    state = await ride_state(client, passenger_headers, ride_id)
+    assert state["status"] == "cancelled_by_passenger"
+    assert (await current(client, headers))["pending_offer"] is None
+    accepted = await client.post(f"/drivers/me/offers/{offer['id']}/accept", headers=headers)
+    assert accepted.status_code != 200
