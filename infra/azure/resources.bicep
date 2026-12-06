@@ -149,7 +149,7 @@ resource deployReaderRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' =
   name: guid(resourceGroup().id, 'podwozka-deploy-reader')
   properties: {
     roleName: 'Podwozka deploy reader (${deployRoleScopeLabel})'
-    description: 'GitHub deploy (deploy.yml): read container apps, jobs, environment and registry; list resources of the group; join the environment.'
+    description: 'GitHub deploy (deploy.yml): read container apps, jobs, environment and registry; list resources of the group; join the environment; read/write group deployments; poll Container Apps operation status.'
     type: 'CustomRole'
     assignableScopes: [resourceGroup().id]
     permissions: [
@@ -165,6 +165,13 @@ resource deployReaderRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' =
           'Microsoft.App/jobs/read'
           'Microsoft.App/jobs/executions/read'
           'Microsoft.ContainerRegistry/registries/read'
+          'Microsoft.Resources/deployments/read'
+          'Microsoft.Resources/deployments/write'
+          'Microsoft.Resources/deployments/operationstatuses/read'
+          'Microsoft.App/locations/containerappOperationResults/read'
+          'Microsoft.App/locations/containerappOperationStatuses/read'
+          'Microsoft.App/locations/jobOperationResults/read'
+          'Microsoft.App/locations/jobOperationStatuses/read'
         ]
         notActions: []
       }
@@ -954,6 +961,9 @@ resource migrationJob 'Microsoft.App/jobs@2025-07-01' = {
 //      a failed dump fails the execution before anything is uploaded;
 //   2. container `upload`: Azure CLI logs in as the job's managed identity (id-podwozka-backup,
 //      Storage Blob Data Contributor on db-backups only) and uploads; no keys, no SAS.
+//      --allow-no-subscriptions: the identity has no role on the subscription (only on the blob
+//      container), and without the flag `az login --identity` fails with "No access was
+//      configured for the managed identity".
 // The database password comes from the same parameter as DATABASE_URL of the API.
 // Run by hand: `az containerapp job start -g <rg> -n job-pg-backup` (README, "Kopie zapasowe bazy").
 var backupDumpScript = '''
@@ -965,7 +975,7 @@ done
 '''
 var backupUploadScript = '''
 set -eu
-az login --identity --client-id "$BACKUP_IDENTITY_CLIENT_ID" --output none --only-show-errors
+az login --identity --client-id "$BACKUP_IDENTITY_CLIENT_ID" --allow-no-subscriptions --output none --only-show-errors
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
 for db in podwozka keycloak; do
   az storage blob upload --auth-mode login --account-name "$BACKUP_STORAGE_ACCOUNT" \
