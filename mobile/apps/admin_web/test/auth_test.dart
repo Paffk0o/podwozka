@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:podwozka_admin/auth/login_error.dart';
 import 'package:podwozka_admin/auth/oidc_protocol.dart';
 import 'package:podwozka_admin/auth/session_token_storage.dart';
 import 'package:podwozka_admin/auth/web_oidc_client.dart';
@@ -120,6 +122,18 @@ void main() {
       browser = FakeBrowserEnvironment('http://localhost:5173/#/drivers');
       protocol = _RecordingProtocol();
       client = WebOidcClient(protocol: protocol, browser: browser, random: Random(1));
+    });
+
+    test('coming back from the bfcache cancels the pending login (button unlocks)', () async {
+      final future = client.login();
+      Object? error;
+      unawaited(future.then<void>((_) {}, onError: (Object e) => error = e));
+      await pumpEventQueue();
+      expect(error, isNull);
+
+      browser.restorePageFromCache();
+      await pumpEventQueue();
+      expect(error, isA<LoginCancelledException>());
     });
 
     test('redirect URI is the root of the panel', () {
@@ -297,6 +311,31 @@ void main() {
       final browser = FakeBrowserEnvironment('http://localhost:5173/?state=st&code=abc');
       await bootstrapAdmin(browser: browser, httpClient: keycloak.client);
       expect(await SessionTokenStorage(browser).read(), isNull);
+    });
+
+    test('an `error=` callback is reported to the login screen, not swallowed', () async {
+      final keycloak = FakeKeycloak();
+      final browser = FakeBrowserEnvironment('http://localhost:5173/?error=access_denied');
+      final overrides = await bootstrapAdmin(browser: browser, httpClient: keycloak.client);
+      expect(overrides, hasLength(4));
+      final container = ProviderContainer(overrides: overrides);
+      addTearDown(container.dispose);
+      expect(
+        container.read(loginRedirectErrorProvider),
+        'Logowanie zostało anulowane lub odrzucone.',
+      );
+    });
+
+    test('error messages are Polish and never show raw exceptions', () {
+      expect(
+        loginRedirectErrorMessage(const LoginRedirectException('state_mismatch')),
+        contains('nieaktualny'),
+      );
+      expect(
+        loginRedirectErrorMessage(const LoginRedirectException('server_error')),
+        contains('server_error'),
+      );
+      expect(loginRedirectErrorMessage(Exception('boom')), isNot(contains('boom')));
     });
   });
 }

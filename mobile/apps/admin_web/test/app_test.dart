@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:podwozka_admin/auth/login_error.dart';
+import 'package:podwozka_admin/router.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
 import 'fakes.dart';
@@ -9,6 +11,18 @@ void main() {
   testWidgets('signed-out user sees the login card', (tester) async {
     await pumpAdminApp(tester);
     expect(find.text('Podwózka — panel admina'), findsOneWidget);
+    expect(find.text('Zaloguj się lub załóż konto'), findsOneWidget);
+  });
+
+  testWidgets('login card shows why the last login failed and warns about a second tab', (
+    tester,
+  ) async {
+    await pumpAdminApp(
+      tester,
+      extra: [loginRedirectErrorProvider.overrideWithValue('Logowanie zostało anulowane.')],
+    );
+    expect(find.text('Logowanie zostało anulowane.'), findsOneWidget);
+    expect(find.text(adminSingleTabHint), findsOneWidget);
     expect(find.text('Zaloguj się lub załóż konto'), findsOneWidget);
   });
 
