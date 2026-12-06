@@ -102,6 +102,12 @@ class SyncTest(unittest.TestCase):
         with self.assertRaisesRegex(sync_module.SyncError, "admin login failed"):
             run(fake)
 
+    def test_blocked_master_realm_explains_break_glass(self) -> None:
+        fake = FakeKeycloak(login_status=404)
+        with self.assertRaisesRegex(sync_module.SyncError, "break-glass"):
+            run(fake)
+        self.assertEqual(fake.methods(), ["POST"])
+
     def test_missing_client_is_an_error(self) -> None:
         fake = FakeKeycloak(client={})
         with self.assertRaisesRegex(sync_module.SyncError, "not found"):
