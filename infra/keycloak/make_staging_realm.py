@@ -38,6 +38,15 @@ DEMO_USERS = (
 )
 
 
+# Realm settings forced on staging (no SMTP there). Brute-force detection stays on (inherited
+# from the local realm and checked in check_staging_settings).
+STAGING_REALM_SETTINGS = {
+    "registrationAllowed": False,
+    "verifyEmail": False,
+    "resetPasswordAllowed": False,
+}
+
+
 def placeholder(name: str) -> str:
     return "${" + name + "}"
 
@@ -46,6 +55,10 @@ def make_staging(realm: dict[str, Any]) -> dict[str, Any]:
     staging = copy.deepcopy(realm)
     staging.pop("smtpServer", None)
     staging["sslRequired"] = "external"
+    # Staging has no SMTP: self-registration would create accounts stuck on "verify your e-mail"
+    # (verifyEmail) and "forgot password" could never send a mail. Accounts on staging are the
+    # demo users below (or created by an admin), so all three flows are off.
+    staging.update(STAGING_REALM_SETTINGS)
 
     clients = [c for c in staging["clients"] if c["clientId"] not in LOCAL_ONLY_CLIENTS]
     for client in clients:
@@ -79,7 +92,16 @@ def make_staging(realm: dict[str, Any]) -> dict[str, Any]:
         for username, first, last, roles, env in DEMO_USERS
     ]
     staging["users"] = demo + service_accounts
+    check_staging_settings(staging)
     return staging
+
+
+def check_staging_settings(staging: dict[str, Any]) -> None:
+    if not staging.get("bruteForceProtected"):
+        raise SystemExit("staging realm must keep bruteForceProtected = true")
+    for key, value in STAGING_REALM_SETTINGS.items():
+        if staging.get(key) != value:
+            raise SystemExit(f"staging realm must have {key} = {value}")
 
 
 def check_clean(text: str) -> None:
