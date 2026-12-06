@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import Select, func, select
@@ -65,6 +65,14 @@ ALLOWED_TRANSITIONS: dict[RideStatus, frozenset[RideStatus]] = {
 
 FINAL_STATUSES = frozenset(s for s, targets in ALLOWED_TRANSITIONS.items() if not targets)
 ACTIVE_STATUSES = frozenset(RideStatus) - FINAL_STATUSES
+# The passenger's phone (personal data) goes only to the assigned driver while the ride is
+# under way; never to the reservation board, offers, history or cancelled rides.
+PASSENGER_PHONE_VISIBLE = frozenset({S.ACCEPTED, S.DRIVER_ARRIVING, S.ARRIVED, S.IN_PROGRESS})
+
+# passenger: no passenger block; driver: the assigned driver's own ride; driver_preview: a ride
+# shown to a driver who is not (yet) assigned (board, offer); admin: everything.
+RideView = Literal["passenger", "driver", "driver_preview", "admin"]
+
 PASSENGER_CANCELLABLE = frozenset(
     s for s, targets in ALLOWED_TRANSITIONS.items() if S.CANCELLED_BY_PASSENGER in targets
 )
@@ -384,7 +392,7 @@ async def page_rides(
     query: Select[Any],
     limit: int,
     offset: int,
-    view: str,
+    view: RideView,
 ) -> RidePage:
     total = (
         await session.execute(select(func.count()).select_from(query.order_by(None).subquery()))
@@ -520,12 +528,24 @@ def distance_m(a: GeoPoint, b: GeoPoint) -> float:
     return haversine_m(a, b)
 
 
-async def _passenger_info(session: AsyncSession, ride: RideRow) -> RidePassengerInfo:
+def passenger_phone_visible(ride: RideRow, view: RideView) -> bool:
+    if view == "admin":
+        return True
+    return (
+        view == "driver"
+        and ride.driver_id is not None
+        and RideStatus(ride.status) in PASSENGER_PHONE_VISIBLE
+    )
+
+
+async def _passenger_info(
+    session: AsyncSession, ride: RideRow, view: RideView
+) -> RidePassengerInfo:
     user = await session.get(User, ride.passenger_id)
     return RidePassengerInfo(
         id=ride.passenger_id,
         full_name=(user.full_name if user else None) or "Pasażer",
-        phone=user.phone if user else None,
+        phone=user.phone if user is not None and passenger_phone_visible(ride, view) else None,
         rating_avg=await average_rating(session, ride.passenger_id, ActorRole.PASSENGER),
     )
 
@@ -538,8 +558,8 @@ async def _driver_info(session: AsyncSession, ride: RideRow) -> RideDriverInfo |
     return await drivers_service.ride_driver_info(session, ride.driver_id)
 
 
-async def to_schema(session: AsyncSession, ride: RideRow, view: str) -> Ride:
-    """`view`: passenger (no passenger block), driver or admin (with passenger block)."""
+async def to_schema(session: AsyncSession, ride: RideRow, view: RideView) -> Ride:
+    """`view`: see `RideView`. The passenger's phone only per `passenger_phone_visible`."""
     return Ride(
         id=ride.id,
         status=RideStatus(ride.status),
@@ -564,7 +584,7 @@ async def to_schema(session: AsyncSession, ride: RideRow, view: str) -> Ride:
         route_polyline=ride.route_polyline,
         passenger_note=ride.passenger_note,
         driver=await _driver_info(session, ride),
-        passenger=None if view == "passenger" else await _passenger_info(session, ride),
+        passenger=None if view == "passenger" else await _passenger_info(session, ride, view),
     )
 
 

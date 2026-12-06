@@ -3959,7 +3959,8 @@
           "phone": {
             "type": "string",
             "nullable": true,
-            "title": "Phone"
+            "title": "Phone",
+            "description": "Tylko dla przypisanego kierowcy przy trwającym kursie (accepted, driver_arriving, arrived, in_progress) i dla admina; w pozostałych przypadkach null (giełda rezerwacji, oferta, historia, kurs anulowany)"
           },
           "rating_avg": {
             "type": "number",

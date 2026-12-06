@@ -68,7 +68,11 @@ class RidePassengerInfo(ApiModel):
 
     id: str
     full_name: str
-    phone: str | None
+    phone: str | None = Field(
+        description="Tylko dla przypisanego kierowcy przy trwającym kursie (accepted, "
+        "driver_arriving, arrived, in_progress) i dla admina; w pozostałych przypadkach null "
+        "(giełda rezerwacji, oferta, historia, kurs anulowany)"
+    )
     rating_avg: float | None
 
 
