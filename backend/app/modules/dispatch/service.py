@@ -39,7 +39,9 @@ EXPIRED = "expired"
 CANCELLED = "cancelled"
 
 SEARCH_RADIUS_KM = 25.0
-ACCEPT_GRACE = timedelta(seconds=2)  # network latency of the driver's tap
+# Network latency of the driver's tap: an accept up to this long after `expires_at` still
+# counts, so the offer is expired (and moves to the next driver) only after the grace too.
+ACCEPT_GRACE = timedelta(seconds=2)
 SCHEDULED_BUFFER = timedelta(minutes=60)  # a claimed reservation soon -> not offered rides now
 # Rides the driver is working on right now.
 WORKING_STATUSES = (S.DRIVER_ARRIVING, S.ARRIVED, S.IN_PROGRESS)
@@ -164,7 +166,7 @@ async def dispatch_next(session: AsyncSession, ride_id: uuid.UUID) -> OfferRow |
             push_only=True,
         )
         await rides.commit(session)
-        await get_task_queue().expire_offer_at(offer.id, ttl.total_seconds())
+        await get_task_queue().expire_offer_at(offer.id, (ttl + ACCEPT_GRACE).total_seconds())
         log.info("ride %s offered to %s", ride.id, candidate.driver_id)
         return offer
 
@@ -250,8 +252,8 @@ async def expire_offer(session: AsyncSession, offer_id: uuid.UUID) -> bool:
         offer, ride = await _locked_offer(session, offer_id, None)
     except HTTPException:
         return False
-    if offer.status != PENDING or offer.expires_at > datetime.now(UTC):
-        await session.rollback()
+    if offer.status != PENDING or offer.expires_at + ACCEPT_GRACE > datetime.now(UTC):
+        await session.rollback()  # still decided on, or within the accept grace
         return False
     offer.status = EXPIRED
     offer.responded_at = datetime.now(UTC)
