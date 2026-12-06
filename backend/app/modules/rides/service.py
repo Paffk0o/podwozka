@@ -301,8 +301,12 @@ async def create_ride(
         raise HTTPException(status.HTTP_409_CONFLICT, "Wycena została już wykorzystana")
     if quote.expires_at <= now:
         raise HTTPException(status.HTTP_409_CONFLICT, "Wycena wygasła — poproś o nową")
-    if quote.scheduled_at is None and await _has_ongoing_ride(session, principal.sub):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Masz już aktywny kurs")
+    if quote.scheduled_at is None:
+        # Two parallel orders "now" (different quotes) must not both pass the check below:
+        # serialise them per passenger until this transaction ends.
+        await _lock_passenger_orders(session, principal.sub)
+        if await _has_ongoing_ride(session, principal.sub):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Masz już aktywny kurs")
     payments.check_card_horizon(data.payment_method, quote.scheduled_at, now)
 
     quote.used_at = now
@@ -354,6 +358,12 @@ async def create_ride(
             transition(session, ride, S.DISPATCHING, passenger, at=now)
     await commit(session)
     return ride, payment
+
+
+async def _lock_passenger_orders(session: AsyncSession, passenger_id: str) -> None:
+    """Transaction-scoped advisory lock per passenger (released on commit / rollback)."""
+    key = func.hashtextextended(f"rides.create:{passenger_id}", 0)
+    await session.execute(select(func.pg_advisory_xact_lock(key)))
 
 
 async def _has_ongoing_ride(session: AsyncSession, passenger_id: str) -> bool:

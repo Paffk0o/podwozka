@@ -35,14 +35,21 @@ async def upsert_me(session: AsyncSession, principal: Principal, data: MeUpsert)
 
 
 async def ensure_user(session: AsyncSession, principal: Principal) -> User:
-    """The local profile, created from the token if the app never called PUT /me."""
+    """The local profile, created from the token if the app never called PUT /me.
+    Safe for parallel first requests of the same user (ON CONFLICT DO NOTHING)."""
     user = await session.get(User, principal.sub)
     if user is None:
-        user = User(
-            id=principal.sub, email=principal.email, full_name=principal.name, phone_verified=False
+        await session.execute(
+            insert(User)
+            .values(
+                id=principal.sub,
+                email=principal.email,
+                full_name=principal.name,
+                phone_verified=False,
+            )
+            .on_conflict_do_nothing(index_elements=[User.id])
         )
-        session.add(user)
-        await session.flush()
+        user = (await session.execute(select(User).where(User.id == principal.sub))).scalar_one()
     return user
 
 

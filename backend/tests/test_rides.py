@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.core.config import get_settings
 from app.core.db import get_sessionmaker
@@ -160,6 +160,37 @@ async def test_one_ongoing_ride_now_at_a_time(
     assert response.status_code == 409
     # Reservations are still allowed.
     await order(client, passenger_headers, scheduled_in=timedelta(hours=5))
+
+
+@pytest.mark.parametrize("existing_account", [True, False])
+async def test_two_parallel_orders_now_create_one_ride(
+    client: AsyncClient, passenger_headers: dict[str, str], existing_account: bool
+) -> None:
+    """existing_account: only the per-passenger lock separates the two orders; without it
+    both first requests also create the local profile at the same time."""
+    first, second = await quote(client, passenger_headers), await quote(client, passenger_headers)
+    if existing_account:
+        async with get_sessionmaker()() as session:
+            session.add(User(id="passenger-1", full_name="Jan", phone_verified=False))
+            await session.commit()
+    responses = await asyncio.gather(
+        *(
+            client.post(
+                "/rides",
+                headers=passenger_headers,
+                json={"quote_id": q["id"], "payment_method": "cash"},
+            )
+            for q in (first, second)
+        )
+    )
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    loser = next(r for r in responses if r.status_code == 409)
+    assert loser.json()["detail"] == "Masz już aktywny kurs"
+    async with get_sessionmaker()() as session:
+        count = await session.scalar(
+            select(func.count()).select_from(Ride).where(Ride.passenger_id == "passenger-1")
+        )
+    assert count == 1
 
 
 async def test_verified_phone_can_be_required(
