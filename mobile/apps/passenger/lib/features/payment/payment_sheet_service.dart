@@ -131,26 +131,18 @@ String _blikStatus(PaymentStatus status) => switch (status) {
   _ => 'czekamy na płatność',
 };
 
-/// How long after the order a cancelled, never-paid card/BLIK ride counts as a payment timeout.
-/// The backend cancels after 15 minutes (`payment_timeout_s`); a bit of slack for clocks.
-const paymentTimeoutMinimum = Duration(minutes: 10);
+/// `cancel_reason` the backend sets when it cancels an unpaid card/BLIK ride after the payment
+/// timeout (`backend/app/modules/payments/service.py`). MUST match the backend text exactly;
+/// the contract has no machine-readable code for it (a code field would be the clean fix).
+const paymentNotConfirmedReason = 'Płatność nie została potwierdzona';
 
 /// The backend cancels an unpaid card/BLIK ride after 15 minutes (`cancelled_by_passenger`,
-/// payment `cancelled`/`failed`, never paid). The contract has no machine-readable code for it,
-/// so it is recognised by the shape of the ride (never confirmed, cancelled late) — never by
-/// the Polish `cancel_reason` text, which the backend is free to reword.
-bool paymentNotConfirmed(Ride ride) {
-  if (ride.paymentMethod == PaymentMethod.cash ||
-      ride.status != RideStatus.cancelledByPassenger ||
-      ride.acceptedAt != null) {
-    return false;
-  }
-  const neverConfirmed = {PaymentStatus.pending, PaymentStatus.failed, PaymentStatus.cancelled};
-  final cancelledAt = ride.cancelledAt;
-  return neverConfirmed.contains(ride.paymentStatus) &&
-      cancelledAt != null &&
-      cancelledAt.difference(ride.requestedAt) >= paymentTimeoutMinimum;
-}
+/// reason [paymentNotConfirmedReason]). Other cancellations (by the passenger, by the system)
+/// have other reasons and must not get the „nothing was charged” message.
+bool paymentNotConfirmed(Ride ride) =>
+    ride.paymentMethod != PaymentMethod.cash &&
+    ride.status == RideStatus.cancelledByPassenger &&
+    ride.cancelReason == paymentNotConfirmedReason;
 
 /// Whether the payment of a finished ride reached its final state (nothing more to wait for).
 bool paymentSettled(Ride ride) {
