@@ -4,6 +4,10 @@ Each connection subscribes (Redis pub/sub) to `user:{sub}` and to the `ride:{id}
 asks for, and forwards those messages to the client. Any API replica can publish an event; the
 replica holding the connection delivers it. The WebSocket only notifies — REST stays the source
 of truth.
+
+Access is checked on `subscribe` and again whenever a ride changes hands (`ride.status`,
+`ride.driver_assigned`): a driver who gave the ride back loses the subscription. Likewise a
+driver who is no longer approved stops hearing the reservation board.
 """
 
 import asyncio
@@ -28,6 +32,7 @@ from app.modules.dispatch import service as dispatch
 from app.modules.drivers.models import DriverProfile
 from app.modules.drivers.schemas import DriverStatus
 from app.modules.rides import service as rides
+from app.modules.rides.models import Ride as RideRow
 from app.modules.rides.schemas import RideStatus
 
 router = APIRouter()
@@ -88,12 +93,50 @@ class Connection:
             async with self.lock:
                 message = await self.pubsub.get_message(ignore_subscribe_messages=True, timeout=0.2)
             if message is not None and message.get("type") == "message":
-                data = message["data"]
+                data, channel = message["data"], message["channel"]
                 if any(marker in data for marker in RIDE_CHANGES):
                     self.driver_context = None
+                    if channel.startswith("ride:") and not await self._keep_ride(channel):
+                        continue
+                elif channel.startswith("board:") and not await self._keep_board(channel):
+                    continue
                 await self.ws.send_text(data)
             else:
                 await asyncio.sleep(0.01)
+
+    async def _drop(self, channel: str) -> None:
+        async with self.lock:
+            await self.pubsub.unsubscribe(channel)
+
+    def _may_follow(self, ride: RideRow | None) -> bool:
+        return ride is not None and (
+            self.principal.sub in (ride.passenger_id, ride.driver_id)
+            or self.principal.has_role(Role.ADMIN)
+        )
+
+    async def _keep_ride(self, channel: str) -> bool:
+        """The ride changed hands: still the passenger, the assigned driver or an admin?"""
+        ride_id = _uuid(channel.removeprefix("ride:"))
+        ride = None
+        if ride_id is not None:
+            async with get_sessionmaker()() as session:
+                ride = await rides.get_ride(session, ride_id)
+        if self._may_follow(ride):
+            return True
+        await self._drop(channel)
+        return False
+
+    async def _keep_board(self, channel: str) -> bool:
+        async with get_sessionmaker()() as session:
+            profile = await session.get(DriverProfile, self.principal.sub)
+        if (
+            profile is not None
+            and profile.status == DriverStatus.APPROVED
+            and channel == events.board_channel(profile.region_id)
+        ):
+            return True
+        await self._drop(channel)
+        return False
 
     async def run(self) -> None:
         await self.pubsub.subscribe(events.user_channel(self.principal.sub))
@@ -140,9 +183,12 @@ class Connection:
                 await self.subscribe(message.get("ride_id"))
             case "unsubscribe":
                 ride_id = _uuid(message.get("ride_id"))
-                if ride_id is not None:
-                    async with self.lock:
-                        await self.pubsub.unsubscribe(events.ride_channel(ride_id))
+                if ride_id is None:
+                    await _send(
+                        self.ws, "error", code="bad_request", message="ride_id must be a UUID"
+                    )
+                    return
+                await self._drop(events.ride_channel(ride_id))
             case "driver.location":
                 await self.driver_location(message)
             case other:
@@ -155,11 +201,7 @@ class Connection:
             return
         async with get_sessionmaker()() as session:
             ride = await rides.get_ride(session, ride_id)
-        allowed = ride is not None and (
-            self.principal.sub in (ride.passenger_id, ride.driver_id)
-            or self.principal.has_role(Role.ADMIN)
-        )
-        if not allowed:
+        if not self._may_follow(ride):
             await _send(self.ws, "error", code="forbidden", message="Not your ride")
             return
         async with self.lock:

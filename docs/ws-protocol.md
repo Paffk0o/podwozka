@@ -40,6 +40,8 @@ Aplikacja wysyła `ping` co 25 s. Brak `pong` przez 10 s → ponowne połączeni
 
 Serwer sprawdza, że kurs należy do użytkownika (pasażer lub przypisany kierowca), inaczej `error` z kodem `forbidden`.
 
+`unsubscribe` nie ma odpowiedzi (błędny `ride_id` → `error` `bad_request`); po nim zdarzenia kursu przestają przychodzić. Serwer sam odbiera subskrypcję, gdy użytkownik traci dostęp do kursu — np. kierowca oddał rezerwację na giełdę albo kurs przejął inny kierowca (sprawdzane przy `ride.status` / `ride.driver_assigned`; to zdarzenie już do niego nie trafia). Kierowca, który nie jest już zatwierdzony (zawieszenie), przestaje dostawać `board.updated`.
+
 Zdarzenia:
 
 ```json
