@@ -43,7 +43,7 @@ services:
       POSTGRES_USER: podwozka
       POSTGRES_PASSWORD: podwozka
       POSTGRES_DB: podwozka
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -55,7 +55,7 @@ services:
 
   redis:
     image: redis:8.10.3-alpine
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -78,7 +78,7 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     volumes:
       - ./infra/keycloak/realm-podwozka.json:/opt/keycloak/data/import/realm-podwozka.json:ro
     depends_on:
@@ -98,13 +98,13 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.33.1
-    ports: ["8025:8025", "1025:1025"]
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
 
   # Azure Storage emulator: driver documents (same code as Azure Blob Storage on staging).
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite:3.37.0
     command: ["azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000", "--location", "/data", "--skipApiVersionCheck"]
-    ports: ["10000:10000"]
+    ports: ["127.0.0.1:10000:10000"]
     volumes:
       - azurite:/data
     healthcheck:
@@ -123,7 +123,7 @@ services:
 
   api:
     <<: *backend
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -195,7 +195,7 @@ services:
     environment:
       API_BASE_URL: http://localhost:8000
       OIDC_ISSUER: http://localhost:8080/realms/podwozka
-    ports: ["5173:8080"]
+    ports: ["127.0.0.1:5173:8080"]
 
 volumes:
   pgdata:
