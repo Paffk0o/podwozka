@@ -59,9 +59,15 @@ class WebOidcClient implements OidcClient {
       pendingLoginKey,
       jsonEncode({'state': state, 'code_verifier': codeVerifier}),
     );
-    _browser.navigateTo(url);
     // The page unloads; the login finishes in [completeRedirect] after the redirect back.
-    return Completer<AuthTokens>().future;
+    // If the user comes back with the browser's „back” button the page is restored from the
+    // bfcache as it was (button still „logging in”): treat it as a cancelled login.
+    final cancelled = Completer<AuthTokens>();
+    _browser.onPageRestored(() {
+      if (!cancelled.isCompleted) cancelled.completeError(const LoginCancelledException());
+    });
+    _browser.navigateTo(url);
+    return cancelled.future;
   }
 
   /// Finishes a login when the page was opened by Keycloak's redirect.

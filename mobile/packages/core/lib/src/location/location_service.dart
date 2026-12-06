@@ -49,6 +49,20 @@ enum LocationAccess {
   serviceDisabled,
 }
 
+extension LocationAccessX on LocationAccess {
+  /// Only the system settings can fix it („Nie pytaj ponownie”, GPS off) — the UI offers
+  /// „Otwórz ustawienia” ([openLocationAccessSettings]).
+  bool get needsSettings =>
+      this == LocationAccess.deniedForever || this == LocationAccess.serviceDisabled;
+}
+
+/// Opens the system screen that can fix [access]: the app's permissions for `deniedForever`,
+/// the location (GPS) switch for `serviceDisabled`.
+Future<void> openLocationAccessSettings(LocationService service, LocationAccess access) =>
+    access == LocationAccess.serviceDisabled
+    ? service.openLocationSettings()
+    : service.openSettings();
+
 /// Polish explanation for the UI.
 String locationAccessMessage(LocationAccess access) => switch (access) {
   LocationAccess.granted => 'Lokalizacja włączona.',
@@ -84,8 +98,11 @@ abstract interface class LocationService {
   /// only use it while the driver is „online”. Errors: [LocationUnavailableException].
   Stream<LocationFix> watch({bool driverOnline = false});
 
-  /// Opens the system settings (after [LocationAccess.deniedForever]).
+  /// Opens the app's system settings (after [LocationAccess.deniedForever]).
   Future<void> openSettings();
+
+  /// Opens the system location switch (after [LocationAccess.serviceDisabled]).
+  Future<void> openLocationSettings();
 }
 
 class GeolocatorLocationService implements LocationService {
@@ -142,6 +159,11 @@ class GeolocatorLocationService implements LocationService {
   @override
   Future<void> openSettings() async {
     await Geolocator.openAppSettings();
+  }
+
+  @override
+  Future<void> openLocationSettings() async {
+    await Geolocator.openLocationSettings();
   }
 
   LocationSettings _settings(bool driverOnline) {

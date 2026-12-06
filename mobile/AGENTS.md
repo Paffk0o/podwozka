@@ -35,6 +35,7 @@ Riverpod 3: `Notifier`/`AsyncNotifier` + `NotifierProvider`/`AsyncNotifierProvid
 - Mapa: tylko `PodwozkaMap` z `core` (flutter_map + kafelki OSM, bez klucza). Atrybucja „OpenStreetMap” musi być widoczna; User-Agent = identyfikator aplikacji (robi to `mapTilesProvider`). Na produkcję inny serwer kafelków: `--dart-define=MAP_TILE_URL=...`. Trasa z API (`route_polyline`) → `decodePolyline`; bez trasy mapa rysuje linię przerywaną. Klucz Google (Places/Routes) jest tylko w backendzie — NIGDY w aplikacji.
 - Stripe: `Stripe.publishableKey` z `GET /config`; PaymentSheet dostaje `client_secret` z `POST /rides`. Aplikacja NIE ustala, czy płatność się udała — czeka na `ride.payment` z WebSocket / stan z `GET /rides/{id}`.
 - Push (FCM): wszystko przez `PushService` z `core` (rejestracja po zalogowaniu i przy `onTokenRefresh`, wyrejestrowanie w `AuthController.logout` przed usunięciem tokenów). Firebase tylko za `PushMessaging` (`pushMessagingProvider`, w testach fake). `google-services.json` nigdy w repo; plugin Gradle stosowany tylko, gdy plik istnieje.
+- Lokalny dev po http (emulator, `adb reverse`): `flutter run --dart-define=ALLOW_INSECURE_HTTP=true` — domyślnie http jest wyłączone (`AppConfig.allowInsecureHttp`).
 - Teksty UI po polsku; formaty dat `pl_PL`.
 
 ## Testy

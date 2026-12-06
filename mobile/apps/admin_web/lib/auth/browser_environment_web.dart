@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:web/web.dart' as web;
 
 import 'browser_environment.dart';
@@ -15,6 +17,16 @@ class WebBrowserEnvironment implements BrowserEnvironment {
 
   @override
   void replaceUrl(Uri url) => web.window.history.replaceState(null, '', url.toString());
+
+  @override
+  void onPageRestored(void Function() callback) {
+    web.window.addEventListener(
+      'pageshow',
+      ((web.PageTransitionEvent event) {
+        if (event.persisted) callback();
+      }).toJS,
+    );
+  }
 
   @override
   String? readSession(String key) => web.window.sessionStorage.getItem(key);

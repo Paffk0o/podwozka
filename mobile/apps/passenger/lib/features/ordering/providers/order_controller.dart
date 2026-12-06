@@ -47,6 +47,7 @@ class OrderState {
     this.locating = false,
     this.submitting = false,
     this.error,
+    this.locationAccess,
     this.paymentMethod = PaymentMethod.cash,
   });
 
@@ -62,6 +63,9 @@ class OrderState {
   final bool locating;
   final bool submitting;
   final String? error;
+
+  /// Why [error] appeared when location was refused — the UI may offer the system settings.
+  final LocationAccess? locationAccess;
   final PaymentMethod paymentMethod;
 
   bool get isReservation => scheduledAt != null;
@@ -78,6 +82,7 @@ class OrderState {
     bool? locating,
     bool? submitting,
     String? Function()? error,
+    LocationAccess? Function()? locationAccess,
     PaymentMethod? paymentMethod,
   }) => OrderState(
     pickup: pickup ?? this.pickup,
@@ -90,6 +95,7 @@ class OrderState {
     locating: locating ?? this.locating,
     submitting: submitting ?? this.submitting,
     error: error != null ? error() : this.error,
+    locationAccess: locationAccess != null ? locationAccess() : this.locationAccess,
     paymentMethod: paymentMethod ?? this.paymentMethod,
   );
 }
@@ -105,12 +111,16 @@ class OrderController extends Notifier<OrderState> {
 
   /// Centres on the user and, if no pickup was chosen yet, uses their position as pickup.
   Future<void> locateMe() async {
-    state = state.copyWith(locating: true, error: () => null);
+    state = state.copyWith(locating: true, error: () => null, locationAccess: () => null);
     final location = ref.read(locationServiceProvider);
     try {
       final access = await location.ensureAccess();
       if (access != LocationAccess.granted) {
-        state = state.copyWith(locating: false, error: () => locationAccessMessage(access));
+        state = state.copyWith(
+          locating: false,
+          error: () => locationAccessMessage(access),
+          locationAccess: () => access,
+        );
         return;
       }
       final fix = await location.currentPosition();

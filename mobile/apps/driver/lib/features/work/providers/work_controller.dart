@@ -10,8 +10,11 @@ import 'ride_flow.dart';
 
 /// Thrown when going online is not possible (permission, GPS) — message is Polish.
 class GoOnlineException implements Exception {
-  const GoOnlineException(this.message);
+  const GoOnlineException(this.message, {this.access});
   final String message;
+
+  /// Why location was refused (the UI offers the system settings when it helps).
+  final LocationAccess? access;
   @override
   String toString() => message;
 }
@@ -147,7 +150,9 @@ class WorkController extends AsyncNotifier<WorkState> {
   /// Location permission + notification permission + `PUT availability` + position stream.
   Future<void> goOnline() async {
     final access = await ref.read(locationServiceProvider).ensureAccess();
-    if (access != LocationAccess.granted) throw GoOnlineException(locationAccessMessage(access));
+    if (access != LocationAccess.granted) {
+      throw GoOnlineException(locationAccessMessage(access), access: access);
+    }
     // Without it the service still works, only the notification is hidden — not blocking.
     await ref.read(notificationPermissionProvider).ensure();
     state = AsyncData(_state.copyWith(locationProblem: () => null));
@@ -264,6 +269,17 @@ class WorkController extends AsyncNotifier<WorkState> {
 }
 
 final workProvider = AsyncNotifierProvider<WorkController, WorkState>(WorkController.new);
+
+/// Logout of an online driver: switches availability off first (while the access token still
+/// works), so offers stop at once instead of reaching a signed-out phone for ~120 s.
+/// Best effort — a network error never blocks the logout ([AuthController.logout] bounds it).
+/// Wired into `beforeLogoutProvider` in `main()`.
+Future<void> goOfflineBeforeLogout(Ref ref) async {
+  final work = ref.read(workProvider).value;
+  if (work == null || !work.online) return;
+  await ref.read(locationPublisherProvider).stop();
+  await ref.read(workRepositoryProvider).setOnline(false);
+}
 
 /// The driver's own position for the map.
 final myFixProvider = StreamProvider<LocationFix>((ref) {

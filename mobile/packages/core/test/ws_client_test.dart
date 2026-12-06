@@ -243,6 +243,72 @@ void main() {
     });
   });
 
+  test('a stale token failure after stop()+start() does not schedule a second reconnect', () {
+    fakeAsync((async) {
+      final pending = <Completer<String>>[];
+      final transports = <FakeTransport>[];
+      final socket = PodwozkaSocket(
+        url: Uri.parse('ws://localhost:8000/ws'),
+        tokenProvider: ({bool forceRefresh = false}) {
+          final completer = Completer<String>();
+          pending.add(completer);
+          return completer.future;
+        },
+        connect: (url) {
+          final t = FakeTransport();
+          transports.add(t);
+          return t;
+        },
+      );
+      socket.start(); // first _open waits for a token
+      async.flushMicrotasks();
+      unawaited(socket.stop());
+      socket.start(); // second _open
+      async.flushMicrotasks();
+      expect(pending, hasLength(2));
+
+      pending[1].complete('token');
+      async.flushMicrotasks();
+      expect(transports, hasLength(1));
+
+      // The first (stale) attempt fails late: it must neither reconnect nor change the state.
+      pending[0].completeError(Exception('network'));
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 5)); // shorter than the auth timeout
+      expect(transports, hasLength(1));
+      expect(pending, hasLength(2));
+      expect(socket.state, WsConnectionState.connecting);
+      unawaited(socket.stop());
+    });
+  });
+
+  test('a stale session-expired error does not stop a newer connection', () {
+    fakeAsync((async) {
+      final pending = <Completer<String>>[];
+      final socket = PodwozkaSocket(
+        url: Uri.parse('ws://localhost:8000/ws'),
+        tokenProvider: ({bool forceRefresh = false}) {
+          final completer = Completer<String>();
+          pending.add(completer);
+          return completer.future;
+        },
+        connect: (url) => FakeTransport(),
+      );
+      socket.start();
+      async.flushMicrotasks();
+      unawaited(socket.stop());
+      socket.start();
+      async.flushMicrotasks();
+
+      pending[0].completeError(const SessionExpiredException());
+      async.flushMicrotasks();
+      pending[1].complete('token');
+      async.flushMicrotasks();
+      expect(socket.state, WsConnectionState.connecting);
+      unawaited(socket.stop());
+    });
+  });
+
   test('send() works only while connected (positions are not queued)', () {
     fakeAsync((async) {
       final h = Harness()..socket.start();

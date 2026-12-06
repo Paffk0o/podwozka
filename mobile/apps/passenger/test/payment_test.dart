@@ -94,16 +94,30 @@ void main() {
       );
     });
 
-    test('a timed-out payment is recognised by the cancel reason', () {
+    test('a payment timeout is recognised by the backend reason, other cancellations are not', () {
+      Ride cancelled(String? reason, {PaymentMethod method = PaymentMethod.card}) => cardRide(
+        status: RideStatus.cancelledByPassenger,
+        payment: PaymentStatus.cancelled,
+        method: method,
+        cancelReason: reason,
+      );
+      expect(paymentNotConfirmed(cancelled(paymentNotConfirmedReason)), isTrue);
+      expect(paymentNotConfirmed(cancelled('Płatność kartą została anulowana')), isFalse);
+      expect(paymentNotConfirmed(cancelled(null)), isFalse);
+      expect(
+        paymentNotConfirmed(cancelled(paymentNotConfirmedReason, method: PaymentMethod.cash)),
+        isFalse,
+      );
+      // A reservation the passenger cancelled themselves (card authorisation released).
       expect(
         paymentNotConfirmed(
           cardRide(
             status: RideStatus.cancelledByPassenger,
             payment: PaymentStatus.cancelled,
-            cancelReason: 'Płatność nie została potwierdzona',
+            scheduledAt: DateTime.utc(2026, 11, 20, 10),
           ),
         ),
-        isTrue,
+        isFalse,
       );
       expect(paymentNotConfirmed(aRide(status: RideStatus.cancelledByPassenger)), isFalse);
     });
@@ -336,7 +350,7 @@ void main() {
       repo.rides['r1'] = cardRide(
         status: RideStatus.cancelledByPassenger,
         payment: PaymentStatus.cancelled,
-        cancelReason: 'Płatność nie została potwierdzona',
+        cancelReason: paymentNotConfirmedReason,
       );
       server().server({'type': 'ride.status', 'ride_id': 'r1', 'status': 'cancelled_by_passenger'});
       await pumpEventQueue();
@@ -552,11 +566,14 @@ void main() {
       expect(find.text('Płatność nie powiodła się: X'), findsOneWidget);
     });
 
-    testWidgets('after a restart: waiting without a retry button', (tester) async {
+    testWidgets('after a restart: explains the payment cannot be resumed, cancel stays', (
+      tester,
+    ) async {
       final repo = FakePassengerRepository()..active = [cardRide()];
       await pumpHome(tester, repo);
 
-      expect(find.text('Potwierdzamy płatność…'), findsOneWidget);
+      expect(find.text(paymentResumeLostMessage), findsOneWidget);
+      expect(find.text('Potwierdzamy płatność…'), findsNothing);
       expect(find.text('Spróbuj ponownie'), findsNothing);
       expect(find.text('Anuluj przejazd'), findsOneWidget);
     });
@@ -570,7 +587,7 @@ void main() {
             cardRide(
               status: RideStatus.cancelledByPassenger,
               payment: PaymentStatus.cancelled,
-              cancelReason: 'Płatność nie została potwierdzona',
+              cancelReason: paymentNotConfirmedReason,
             ),
           );
       await tester.pump(_tick);
