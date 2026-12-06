@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import Select, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.geo import point_wkt, wkb_point_latlng
@@ -500,7 +501,11 @@ async def rate(
             comment=data.comment,
         )
     )
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:  # a parallel request rated the ride first (uq_ratings_ride_from_role)
+        await session.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Kurs został już oceniony") from None
 
 
 async def average_rating(session: AsyncSession, user_id: str, as_role: ActorRole) -> float | None:
