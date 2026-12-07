@@ -6,6 +6,7 @@ Setup is awaited in the test loop; the TestClient runs the app in its own loop/t
 import asyncio
 import time
 from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -13,11 +14,12 @@ from httpx import AsyncClient
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from app.core import events
 from app.core.redis import get_redis
 from app.main import app
 from app.modules.dispatch import presence
 from app.modules.realtime import ws as ws_module
-from tests.conftest import TokenFactory
+from tests.conftest import KRAKOW, WIELICZKA, TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now, region_id
 
 pytestmark = pytest.mark.usefixtures("seeded")
@@ -84,17 +86,98 @@ async def test_cannot_subscribe_to_someone_elses_ride(
         assert stranger.receive_json()["code"] == "bad_request"
 
 
-async def test_status_changes_reach_subscribers(
+def until_pong(ws: Any) -> list[dict[str, Any]]:
+    """Everything the server sent before answering a ping (i.e. so far)."""
+    ws.send_json({"type": "ping"})
+    seen = []
+    while (message := ws.receive_json())["type"] != "pong":
+        seen.append(message)
+    return seen
+
+
+async def test_status_changes_reach_subscribers_until_unsubscribed(
     client: AsyncClient, passenger_headers: dict[str, str], make_token: TokenFactory
 ) -> None:
     ride = await order_now(client, passenger_headers)  # no drivers -> no_driver
+    probe = {"type": "ride.driver_location", "ride_id": ride["id"]}
     with TestClient(app) as tc, ExitStack() as stack:
         ws = connect(stack, tc, make_token(sub="passenger-1"))
         ws.send_json({"type": "subscribe", "ride_id": ride["id"]})
         ws.receive_json()
+        await events.publish(events.ride_channel(ride["id"]), probe)
+        assert receive_until(ws, "ride.driver_location") == probe
+
         ws.send_json({"type": "unsubscribe", "ride_id": ride["id"]})
-        ws.send_json({"type": "ping"})
-        assert ws.receive_json() == {"type": "pong"}
+        until_pong(ws)  # the unsubscribe has been handled
+        await events.publish(events.ride_channel(ride["id"]), probe)
+        await asyncio.sleep(0.3)
+        assert until_pong(ws) == []
+
+        ws.send_json({"type": "unsubscribe", "ride_id": "nope"})
+        assert ws.receive_json()["code"] == "bad_request"
+
+
+async def test_driver_who_gives_a_reservation_back_stops_following_it(
+    client: AsyncClient, passenger_headers: dict[str, str], make_token: TokenFactory
+) -> None:
+    await make_driver("d1")
+    when = (datetime.now(UTC) + timedelta(hours=3)).isoformat()
+    quote = await client.post(
+        "/quotes",
+        headers=passenger_headers,
+        json={"pickup": WIELICZKA, "destination": KRAKOW, "scheduled_at": when},
+    )
+    ordered = await client.post(
+        "/rides",
+        headers=passenger_headers,
+        json={"quote_id": quote.json()["id"], "payment_method": "cash"},
+    )
+    ride_id = ordered.json()["ride"]["id"]
+    headers = driver_headers(make_token, "d1")
+    claim = await client.post(f"/drivers/me/scheduled-board/{ride_id}/claim", headers=headers)
+    assert claim.status_code == 200, claim.text
+    probe = {"type": "ride.driver_location", "ride_id": ride_id}
+
+    driver_token = make_token(sub="d1", roles=("passenger", "driver"), client="driver-app")
+    with TestClient(app) as tc, ExitStack() as stack:
+        driver = connect(stack, tc, driver_token)
+        driver.send_json({"type": "subscribe", "ride_id": ride_id})
+        assert driver.receive_json() == {"type": "subscribed", "ride_id": ride_id}
+        passenger = connect(stack, tc, make_token(sub="passenger-1"))
+        passenger.send_json({"type": "subscribe", "ride_id": ride_id})
+        passenger.receive_json()
+
+        back = tc.post(f"/drivers/me/rides/{ride_id}/cancel", headers=headers, json={})
+        assert back.status_code == 200, back.text
+        assert receive_until(passenger, "ride.status")["status"] == "scheduled"
+        await asyncio.sleep(0.3)
+        await events.publish(events.ride_channel(ride_id), probe)
+        assert receive_until(passenger, "ride.driver_location") == probe  # still the owner
+        await asyncio.sleep(0.3)
+        assert [m for m in until_pong(driver) if m.get("ride_id") == ride_id] == []
+
+
+async def test_suspended_driver_stops_hearing_the_board(
+    client: AsyncClient, admin_headers: dict[str, str], make_token: TokenFactory
+) -> None:
+    await make_driver("d1")
+    board = events.board_channel(await region_id())
+    driver_token = make_token(sub="d1", roles=("passenger", "driver"), client="driver-app")
+    with TestClient(app) as tc, ExitStack() as stack:
+        driver = connect(stack, tc, driver_token)
+        until_pong(driver)  # subscribed to the board
+        await events.publish(board, {"type": "board.updated"})
+        assert receive_until(driver, "board.updated") == {"type": "board.updated"}
+
+        suspended = await client.post(
+            "/admin/drivers/d1/suspend", headers=admin_headers, json={"reason": "abc"}
+        )
+        assert suspended.status_code == 200, suspended.text
+        await events.publish(board, {"type": "board.updated"})
+        await asyncio.sleep(0.3)
+        await events.publish(board, {"type": "board.updated"})
+        await asyncio.sleep(0.3)
+        assert until_pong(driver) == []
 
 
 async def test_location_requires_an_online_approved_driver(make_token: TokenFactory) -> None:

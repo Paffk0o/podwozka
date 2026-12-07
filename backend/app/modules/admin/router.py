@@ -24,7 +24,7 @@ from app.modules.regions import service as regions_service
 from app.modules.regions.schemas import RegionCreate, RegionDetail, RegionUpdate
 from app.modules.rides import service as rides_service
 from app.modules.rides.schemas import RidePage, RideStatus
-from app.modules.users.models import User
+from app.modules.users import service as users_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -55,16 +55,29 @@ DRIVER_NOT_FOUND: Responses = {404: {"description": "Kierowca / wniosek nie istn
 WRONG_STATE: Responses = {409: {"description": "Niedozwolone w obecnym statusie wniosku"}}
 
 
+async def _admin_drivers(
+    session: AsyncSession, profiles: list[DriverProfileRow]
+) -> list[AdminDriver]:
+    """Batched: a page of drivers costs the same number of queries as one driver."""
+    bases = await drivers_service.to_schemas(session, profiles)
+    users = await users_service.users_by_id(session, {p.user_id for p in profiles})
+    items = []
+    for profile, base in zip(profiles, bases, strict=True):
+        user = users.get(profile.user_id)
+        items.append(
+            AdminDriver(
+                **base.model_dump(),
+                full_name=user.full_name if user else None,
+                email=user.email if user else None,
+                phone=user.phone if user else None,
+                submitted_at=profile.submitted_at,
+            )
+        )
+    return items
+
+
 async def _admin_driver(session: AsyncSession, profile: DriverProfileRow) -> AdminDriver:
-    base = await drivers_service.to_schema(session, profile)
-    user = await session.get(User, profile.user_id)
-    return AdminDriver(
-        **base.model_dump(),
-        full_name=user.full_name if user else None,
-        email=user.email if user else None,
-        phone=user.phone if user else None,
-        submitted_at=profile.submitted_at,
-    )
+    return (await _admin_drivers(session, [profile]))[0]
 
 
 @router.get("/drivers", response_model=AdminDriverPage, summary="Kierowcy / wnioski")
@@ -89,7 +102,7 @@ async def admin_list_drivers(
         .limit(limit)
         .offset(offset)
     )
-    items = [await _admin_driver(session, p) for p in rows.scalars()]
+    items = await _admin_drivers(session, list(rows.scalars()))
     return AdminDriverPage(items=items, total=total, limit=limit, offset=offset)
 
 

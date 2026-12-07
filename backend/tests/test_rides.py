@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_sessionmaker
@@ -162,6 +163,37 @@ async def test_one_ongoing_ride_now_at_a_time(
     await order(client, passenger_headers, scheduled_in=timedelta(hours=5))
 
 
+@pytest.mark.parametrize("existing_account", [True, False])
+async def test_two_parallel_orders_now_create_one_ride(
+    client: AsyncClient, passenger_headers: dict[str, str], existing_account: bool
+) -> None:
+    """existing_account: only the per-passenger lock separates the two orders; without it
+    both first requests also create the local profile at the same time."""
+    first, second = await quote(client, passenger_headers), await quote(client, passenger_headers)
+    if existing_account:
+        async with get_sessionmaker()() as session:
+            session.add(User(id="passenger-1", full_name="Jan", phone_verified=False))
+            await session.commit()
+    responses = await asyncio.gather(
+        *(
+            client.post(
+                "/rides",
+                headers=passenger_headers,
+                json={"quote_id": q["id"], "payment_method": "cash"},
+            )
+            for q in (first, second)
+        )
+    )
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    loser = next(r for r in responses if r.status_code == 409)
+    assert loser.json()["detail"] == "Masz już aktywny kurs"
+    async with get_sessionmaker()() as session:
+        count = await session.scalar(
+            select(func.count()).select_from(Ride).where(Ride.passenger_id == "passenger-1")
+        )
+    assert count == 1
+
+
 async def test_verified_phone_can_be_required(
     client: AsyncClient, passenger_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,6 +288,32 @@ async def test_rating_only_once_and_only_after_completion(
     ok = await client.post(url, headers=passenger_headers, json={"stars": 5, "comment": "Super"})
     assert ok.status_code == 204
     assert (await client.post(url, headers=passenger_headers, json={"stars": 4})).status_code == 409
+
+
+async def test_parallel_ratings_of_one_ride_give_409_not_500(
+    client: AsyncClient, passenger_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ride = await order(client, passenger_headers)
+    async with get_sessionmaker()() as session:
+        session.add(User(id="driver-1", full_name="Kierowca", phone_verified=False))
+        await session.commit()
+    await set_ride(ride["id"], status="completed", driver_id="driver-1")
+
+    commit = AsyncSession.commit
+
+    async def slow_commit(self: AsyncSession) -> None:
+        await asyncio.sleep(0.3)  # both "already rated?" checks run before either insert
+        await commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", slow_commit)
+
+    url = f"/rides/{ride['id']}/rating"
+    responses = await asyncio.gather(
+        *(client.post(url, headers=passenger_headers, json={"stars": s}) for s in (5, 4))
+    )
+    assert sorted(r.status_code for r in responses) == [204, 409]
+    loser = next(r for r in responses if r.status_code == 409)
+    assert loser.json()["detail"] == "Kurs został już oceniony"
 
 
 async def test_status_changes_are_published_to_the_ride_channel(

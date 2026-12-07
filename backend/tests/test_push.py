@@ -252,6 +252,15 @@ def test_sender_selection_without_credentials(monkeypatch: pytest.MonkeyPatch) -
     assert LoggingPushSender().send(["t"], "T", "B", {}) == []
 
 
+def test_logging_sender_logs_no_personal_data(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="app.modules.notifications.push")
+    data = {"type": "offer.new", "ride_id": "r-1", "offer_id": "o-1", "phone": "+48600100200"}
+    LoggingPushSender().send([TOKEN], "Jan Kowalski", "Odbiór: ul. Długa 5", data)
+    assert "offer.new" in caplog.text and "r-1" in caplog.text and "o-1" in caplog.text
+    for secret in (TOKEN, "Jan Kowalski", "ul. Długa 5", "+48600100200"):
+        assert secret not in caplog.text
+
+
 def test_fcm_sender_initialises_the_firebase_sdk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

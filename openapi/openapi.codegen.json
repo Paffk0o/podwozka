@@ -3294,6 +3294,7 @@
           },
           "place_id": {
             "type": "string",
+            "maxLength": 300,
             "nullable": true,
             "title": "Place Id",
             "description": "Google Places ID, jeśli znany"

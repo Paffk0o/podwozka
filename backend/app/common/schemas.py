@@ -23,7 +23,9 @@ class Place(ApiModel):
 
     location: GeoPoint
     address: str = Field(max_length=300)
-    place_id: str | None = Field(default=None, description="Google Places ID, jeśli znany")
+    place_id: str | None = Field(
+        default=None, max_length=300, description="Google Places ID, jeśli znany"
+    )
 
 
 class Page[T](ApiModel):
