@@ -18,6 +18,8 @@ from app.modules.rides.service import (
     transition,
 )
 
+pytestmark = pytest.mark.unit
+
 S = RideStatus
 
 EXPECTED_ALLOWED = {

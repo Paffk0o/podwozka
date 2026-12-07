@@ -1,11 +1,14 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from httpx import AsyncClient, Response
 
 from app.core.db import get_sessionmaker
 from app.modules.pricing.tariffs import active_tariff
-from tests.test_regions import create
+from tests.test_regions_admin import create
+
+pytestmark = pytest.mark.integration
 
 TARIFF = {
     "base_fare": 800,

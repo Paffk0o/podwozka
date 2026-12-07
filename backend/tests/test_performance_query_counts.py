@@ -22,7 +22,7 @@ from app.modules.users.models import User
 from tests.conftest import TokenFactory, auth
 from tests.dispatch_helpers import driver_headers, make_driver, region_id
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 
 @contextmanager

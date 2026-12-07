@@ -14,7 +14,7 @@ from app.modules.rides.models import Ride, RideEvent
 from tests.conftest import NIEPOLOMICE, TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now, region_id
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 
 async def accepted_ride(
@@ -52,7 +52,7 @@ async def drive_to_completion(client: AsyncClient, headers: dict[str, str], ride
     return response.json()
 
 
-async def test_full_ride_with_cash_and_earnings(
+async def test_cash_ride_full_lifecycle_records_driver_earnings(
     client: AsyncClient, passenger_headers: dict[str, str], make_token: TokenFactory
 ) -> None:
     ride, headers = await accepted_ride(client, passenger_headers, make_token)

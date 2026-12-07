@@ -66,7 +66,12 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-addopts = "-ra"
+addopts = "-ra --strict-markers"
+markers = [
+    "unit: pure logic, no Postgres, Redis or HTTP (pricing, status rules, schemas, geometry, adapters with fakes)",
+    "integration: API through the HTTP client against real Postgres/Redis (docker compose), WebSocket",
+    "e2e: full business scenario across many endpoints and roles",
+]
 
 [tool.coverage.run]
 source = ["app"]

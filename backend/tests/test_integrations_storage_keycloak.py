@@ -20,6 +20,8 @@ from app.modules.drivers.storage import (
     get_document_storage,
 )
 
+pytestmark = pytest.mark.unit
+
 # Public, documented Azurite development account (not a secret).
 AZURITE = (
     "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;"

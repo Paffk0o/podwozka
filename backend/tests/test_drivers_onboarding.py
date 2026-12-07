@@ -16,7 +16,7 @@ from app.modules.regions.models import Region
 from tests.conftest import TokenFactory, auth
 from tests.fakes import FakeIdentity, FakeStorage
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 DOC_TYPES = ("driving_license", "vehicle_registration", "insurance_oc", "driver_photo")
 VEHICLE = {"make": "Skoda", "model": "Octavia", "color": "szary", "plate": "kwi 12345", "seats": 4}

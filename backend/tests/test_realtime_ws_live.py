@@ -22,7 +22,7 @@ from app.modules.realtime import ws as ws_module
 from tests.conftest import KRAKOW, WIELICZKA, TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now, region_id
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 
 def receive_until(ws: Any, type_: str, limit: int = 10) -> dict[str, Any]:

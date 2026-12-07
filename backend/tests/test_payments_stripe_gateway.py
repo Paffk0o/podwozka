@@ -17,6 +17,8 @@ from app.modules.payments.gateway import (
 )
 from app.modules.rides.schemas import PaymentMethod
 
+pytestmark = pytest.mark.unit
+
 
 class FakeStripeApi:
     """Records requests; answers with `reply(request) -> (status, json)`."""

@@ -15,11 +15,11 @@ from app.modules.rides.models import Ride, RideEvent
 from tests.conftest import TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now, region_id
 from tests.fakes import FakeQueue
-from tests.test_dispatch import offers_of
-from tests.test_reservations import listen, reserve
-from tests.test_ride_in_progress import accepted_ride, act
+from tests.test_dispatch_offers import offers_of
+from tests.test_reservations_board import listen, reserve
+from tests.test_rides_in_progress import accepted_ride, act
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 
 async def suspend(client: AsyncClient, admin_headers: dict[str, str], driver: str) -> Any:

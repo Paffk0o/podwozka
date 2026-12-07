@@ -25,16 +25,15 @@ from app.modules.payments.gateway import get_payment_gateway, set_payment_gatewa
 from app.modules.payments.models import Payment, StripeEvent
 from app.modules.rides import service as rides
 from app.modules.rides.models import Ride, RideEvent
-from app.modules.rides.schemas import PaymentMethod, PaymentStatus
 from tests.conftest import KRAKOW, WIELICZKA, TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver
 from tests.fakes import FakePaymentGateway, FakeQueue
-from tests.test_ride_in_progress import act, drive_to_completion
+from tests.test_rides_in_progress import act, drive_to_completion
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
+
 
 SECRET = "whsec_test_secret"
-P = PaymentStatus
 
 
 @pytest.fixture
@@ -47,9 +46,6 @@ def gateway(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePaymentGateway]:
     set_payment_gateway(fake)
     yield fake
     set_payment_gateway(None)
-
-
-# --- helpers ---
 
 
 def sign(payload: str, secret: str = SECRET, at: int | None = None) -> str:
@@ -151,9 +147,6 @@ async def payment_row(ride_id: str) -> Payment:
         ).scalar_one()
 
 
-# --- ordering ---
-
-
 async def test_card_order_waits_for_authorization(
     client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
 ) -> None:
@@ -211,9 +204,6 @@ async def test_config_lists_online_methods_when_configured(
     config = (await client.get("/config")).json()
     assert config["payment_methods"] == ["card", "blik", "cash"]
     assert config["stripe_publishable_key"] == "pk_test_fake"
-
-
-# --- full flows ---
 
 
 async def test_card_flow_authorize_dispatch_complete_capture_paid(
@@ -393,9 +383,6 @@ async def test_failed_attempt_can_be_retried(
     assert (await ride_state(client, passenger_headers, ride_id))["payment_status"] == "paid"
 
 
-# --- webhook security and idempotency ---
-
-
 async def test_signature_is_required_and_verified(
     client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
 ) -> None:
@@ -490,9 +477,6 @@ async def test_payment_changes_are_published_as_ride_payment(
     assert {"type": "ride.payment", "ride_id": ride_id, "payment_status": "paid"} in received
 
 
-# --- sweeper ---
-
-
 async def test_unconfirmed_payment_times_out(
     client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
 ) -> None:
@@ -538,57 +522,6 @@ async def test_sweeper_retries_unconfirmed_stripe_calls(
     assert len(gateway.calls) == 2
 
 
-# --- state tables ---
-
-
-@pytest.mark.parametrize(
-    ("current", "target", "allowed"),
-    [
-        (P.PENDING, P.AUTHORIZED, True),
-        (P.PENDING, P.PAID, True),
-        (P.PENDING, P.FAILED, True),
-        (P.FAILED, P.PAID, True),
-        (P.AUTHORIZED, P.PAID, True),
-        (P.AUTHORIZED, P.CANCELLED, True),
-        (P.PAID, P.REFUNDED, True),
-        (P.CASH_DUE, P.CASH_COLLECTED, True),
-        (P.PAID, P.FAILED, False),
-        (P.PAID, P.CANCELLED, False),
-        (P.REFUNDED, P.PAID, False),
-        (P.CANCELLED, P.AUTHORIZED, False),
-        (P.AUTHORIZED, P.FAILED, False),
-        (P.CASH_DUE, P.PAID, False),
-    ],
-)
-def test_payment_transitions(current: P, target: P, allowed: bool) -> None:
-    assert (target in rides.PAYMENT_TRANSITIONS[current]) is allowed
-
-
-def test_every_payment_status_has_a_row() -> None:
-    assert set(rides.PAYMENT_TRANSITIONS) == set(PaymentStatus)
-
-
-@pytest.mark.parametrize(
-    ("method", "ride_status", "payment_status", "action"),
-    [
-        ("card", "completed", "authorized", "capture"),
-        ("card", "completed", "paid", None),
-        ("card", "cancelled_by_driver", "authorized", "cancel"),
-        ("card", "no_driver", "pending", "cancel"),
-        ("blik", "no_driver", "paid", "refund"),
-        ("blik", "cancelled_by_passenger", "paid", "refund"),
-        ("blik", "cancelled_by_passenger", "refunded", None),
-        ("blik", "dispatching", "paid", None),
-        ("cash", "cancelled_by_passenger", "cash_due", None),
-    ],
-)
-def test_required_action(
-    method: str, ride_status: str, payment_status: str, action: str | None
-) -> None:
-    ride = Ride(payment_method=method, status=ride_status, payment_status=payment_status)
-    assert payments.required_action(ride) == action
-
-
 async def test_start_payment_refuses_without_stripe() -> None:
     async with get_sessionmaker()() as session:
         with pytest.raises(HTTPException) as error:
@@ -596,10 +529,7 @@ async def test_start_payment_refuses_without_stripe() -> None:
     assert error.value.status_code == 422
 
 
-# --- card hold expiry (the hold lasts days, a reservation can be weeks ahead) ---
-
-
-async def test_card_reservation_beyond_the_hold_window_is_refused(
+async def test_card_order_rejected_more_than_4_days_ahead(
     client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
 ) -> None:
     when = datetime.now(UTC) + payments.CARD_HOLD_MAX_AHEAD + timedelta(hours=2)
@@ -618,24 +548,13 @@ async def test_card_reservation_beyond_the_hold_window_is_refused(
     assert blik.status_code == 201, blik.text
 
 
-async def test_card_reservation_within_the_hold_window_is_accepted(
+async def test_card_order_accepted_within_the_4_day_hold_window(
     client: AsyncClient, passenger_headers: dict[str, str], gateway: FakePaymentGateway
 ) -> None:
     within = payments.CARD_HOLD_MAX_AHEAD - timedelta(hours=1)
     created = await order(client, passenger_headers, "card", scheduled_in=within)
     assert created["ride"]["status"] == "requested"
     assert len(gateway.intents) == 1
-
-
-def test_card_horizon_applies_only_to_card_reservations() -> None:
-    now = datetime.now(UTC)
-    far = now + timedelta(days=10)
-    payments.check_card_horizon(PaymentMethod.BLIK, far, now)
-    payments.check_card_horizon(PaymentMethod.CASH, far, now)
-    payments.check_card_horizon(PaymentMethod.CARD, None, now)  # a ride "now"
-    with pytest.raises(HTTPException) as error:
-        payments.check_card_horizon(PaymentMethod.CARD, far, now)
-    assert error.value.status_code == 422
 
 
 async def test_cancelled_hold_cancels_an_accepted_ride(

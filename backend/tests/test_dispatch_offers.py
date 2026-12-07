@@ -17,7 +17,7 @@ from tests.conftest import TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now, region_id
 from tests.fakes import FakeQueue
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 
 async def offers_of(ride_id: str) -> list[tuple[str, str]]:

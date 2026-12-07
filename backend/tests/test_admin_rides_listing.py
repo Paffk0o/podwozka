@@ -10,7 +10,7 @@ from app.modules.rides.models import Ride
 from tests.conftest import NIEPOLOMICE, TokenFactory, auth
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now, region_id
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 
 async def listed(client: AsyncClient, headers: dict[str, str], **params: Any) -> Any:

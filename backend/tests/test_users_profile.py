@@ -1,6 +1,9 @@
+import pytest
 from httpx import AsyncClient
 
 from tests.conftest import TokenFactory, auth
+
+pytestmark = pytest.mark.integration
 
 
 async def test_profile_does_not_exist_before_first_upsert(

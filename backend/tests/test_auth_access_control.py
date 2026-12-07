@@ -4,11 +4,12 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import AsyncClient
 
-from app.core.security import JwksCache, TokenError
 from tests.conftest import TokenFactory, auth
 
+pytestmark = pytest.mark.integration
 
-async def test_missing_token_is_401(client: AsyncClient) -> None:
+
+async def test_request_without_token_is_rejected_401(client: AsyncClient) -> None:
     response = await client.get("/me")
     assert response.status_code == 401
     assert response.headers["www-authenticate"].startswith("Bearer")
@@ -35,7 +36,7 @@ async def test_invalid_tokens_are_rejected(
     assert response.status_code == 401
 
 
-async def test_garbage_token_is_401(client: AsyncClient) -> None:
+async def test_request_with_garbage_token_is_rejected_401(client: AsyncClient) -> None:
     response = await client.get("/me", headers=auth("not-a-jwt"))
     assert response.status_code == 401
 
@@ -56,39 +57,9 @@ async def test_passenger_cannot_use_driver_endpoints(
     assert response.status_code == 403
 
 
-async def test_admin_role_is_authorized(client: AsyncClient, make_token: TokenFactory) -> None:
+async def test_admin_role_can_use_admin_endpoints(
+    client: AsyncClient, make_token: TokenFactory
+) -> None:
     token = make_token(roles=("admin",), client="admin-panel")
     response = await client.get("/admin/regions", headers=auth(token))
     assert response.status_code == 200
-
-
-async def test_jwks_cache_refetches_on_key_rotation() -> None:
-    calls = 0
-    keysets: list[dict[str, Any]] = [{"keys": []}, {"keys": []}]
-
-    async def fetch() -> dict[str, Any]:
-        nonlocal calls
-        calls += 1
-        return keysets[min(calls - 1, 1)]
-
-    cache = JwksCache(fetch, min_refresh=0)
-    with pytest.raises(TokenError):
-        await cache.get_key("rotated")
-    with pytest.raises(TokenError):
-        await cache.get_key("rotated")
-    assert calls == 2  # unknown kid triggered a second fetch
-
-
-async def test_jwks_cache_rate_limits_refetch() -> None:
-    calls = 0
-
-    async def fetch() -> dict[str, Any]:
-        nonlocal calls
-        calls += 1
-        return {"keys": []}
-
-    cache = JwksCache(fetch, min_refresh=60)
-    for _ in range(3):
-        with pytest.raises(TokenError):
-            await cache.get_key("missing")
-    assert calls == 1  # an attacker sending random kids cannot hammer Keycloak

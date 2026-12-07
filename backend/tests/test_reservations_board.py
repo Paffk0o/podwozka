@@ -21,7 +21,7 @@ from app.modules.rides.models import Ride
 from tests.conftest import KRAKOW, NIEPOLOMICE, WIELICZKA, TokenFactory, auth
 from tests.dispatch_helpers import current, driver_headers, make_driver, region_id
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
 
 
 async def reserve(

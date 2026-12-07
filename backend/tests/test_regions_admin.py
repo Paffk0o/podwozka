@@ -1,10 +1,13 @@
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 
 from app.core.db import get_sessionmaker
 from app.modules.regions import service
 from app.seed import seed
+
+pytestmark = pytest.mark.integration
 
 WIELICZKA_POINT = (49.99, 20.06)
 NIEPOLOMICE_POINT = (50.03, 20.22)

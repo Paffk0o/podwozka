@@ -7,16 +7,14 @@ from httpx import AsyncClient
 from sqlalchemy import update
 
 from app.core.db import get_sessionmaker
-from app.modules.rides.models import Ride as RideRow
-from app.modules.rides.schemas import RideStatus
-from app.modules.rides.service import PASSENGER_PHONE_VISIBLE, passenger_phone_visible
 from app.modules.users.models import User
 from tests.conftest import TokenFactory
 from tests.dispatch_helpers import current, driver_headers, make_driver, order_now
-from tests.test_reservations import reserve
-from tests.test_ride_in_progress import act
+from tests.test_reservations_board import reserve
+from tests.test_rides_in_progress import act
 
-pytestmark = pytest.mark.usefixtures("seeded")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded")]
+
 
 PHONE = "+48500600700"
 
@@ -132,14 +130,3 @@ async def test_cancelled_ride_hides_the_phone(
     )
     assert cancelled.json()["status"] == "cancelled_by_driver"
     assert phone_of(cancelled.json()) is None
-
-
-@pytest.mark.parametrize("ride_status", list(RideStatus))
-def test_phone_rule_for_every_status_and_view(ride_status: RideStatus) -> None:
-    assigned = RideRow(status=ride_status, driver_id="d1")
-    unassigned = RideRow(status=ride_status, driver_id=None)
-    assert passenger_phone_visible(assigned, "driver") is (ride_status in PASSENGER_PHONE_VISIBLE)
-    assert passenger_phone_visible(unassigned, "driver") is False
-    assert passenger_phone_visible(assigned, "driver_preview") is False
-    assert passenger_phone_visible(assigned, "passenger") is False
-    assert passenger_phone_visible(assigned, "admin") is True

@@ -16,7 +16,7 @@ from app.modules.rides.models import Ride, RideEvent
 from app.modules.users.models import User
 from tests.conftest import KRAKOW, NIEPOLOMICE, WIELICZKA, TokenFactory, auth
 
-pytestmark = pytest.mark.usefixtures("seeded", "no_dispatch")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded", "no_dispatch")]
 
 
 @pytest.fixture

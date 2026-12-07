@@ -5,6 +5,8 @@ from starlette.websockets import WebSocketDisconnect
 from app.main import app
 from tests.conftest import TokenFactory
 
+pytestmark = pytest.mark.integration
+
 
 def test_ws_auth_handshake_and_ping(make_token: TokenFactory) -> None:
     with TestClient(app) as tc, tc.websocket_connect("/ws") as ws:

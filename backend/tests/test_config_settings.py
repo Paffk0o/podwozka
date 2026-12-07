@@ -2,6 +2,8 @@ import pytest
 
 from app.core.config import Settings
 
+pytestmark = pytest.mark.unit
+
 
 def test_database_dsn_requires_database_url() -> None:
     settings = Settings(_env_file=None, database_url=None)
