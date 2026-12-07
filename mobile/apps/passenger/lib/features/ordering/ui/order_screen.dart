@@ -124,137 +124,131 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: Stack(
-              children: [
-                PodwozkaMap(
-                  center: order.myLocation,
-                  pins: [
-                    if (order.myLocation != null && order.pickupSource != PickupSource.myLocation)
-                      MapPin(order.myLocation!, MapPinKind.me),
-                    if (pickup != null) MapPin(pickup.toLatLng(), MapPinKind.pickup),
-                    if (destination != null) MapPin(destination.toLatLng(), MapPinKind.destination),
-                  ],
-                  route: route.isNotEmpty
-                      ? route
-                      : [
-                          if (pickup != null && destination != null) ...[
-                            pickup.toLatLng(),
-                            destination.toLatLng(),
-                          ],
-                        ],
-                  padding: const EdgeInsets.all(48),
-                  attributionAlignment: Alignment.topRight,
-                  onLongPress: (point) =>
-                      ref.read(orderControllerProvider.notifier).setPickupFromPin(point),
-                ),
-                Positioned(
-                  right: Space.md,
-                  bottom: Space.sm,
-                  child: FloatingActionButton(
-                    heroTag: 'locate',
-                    tooltip: 'Moja lokalizacja',
-                    backgroundColor: scheme.surfaceContainerLowest,
-                    foregroundColor: scheme.primary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
-                    onPressed: order.locating
-                        ? null
-                        : () => ref.read(orderControllerProvider.notifier).locateMe(),
-                    child: order.locating
-                        ? const SizedBox.square(
-                            dimension: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.my_location),
-                  ),
-                ),
+      body: MapWithSheet(
+        maxHeightFactor: 0.72,
+        map: Stack(
+          children: [
+            PodwozkaMap(
+              center: order.myLocation,
+              pins: [
+                if (order.myLocation != null && order.pickupSource != PickupSource.myLocation)
+                  MapPin(order.myLocation!, MapPinKind.me),
+                if (pickup != null) MapPin(pickup.toLatLng(), MapPinKind.pickup),
+                if (destination != null) MapPin(destination.toLatLng(), MapPinKind.destination),
               ],
+              route: route.isNotEmpty
+                  ? route
+                  : [
+                      if (pickup != null && destination != null) ...[
+                        pickup.toLatLng(),
+                        destination.toLatLng(),
+                      ],
+                    ],
+              padding: const EdgeInsets.all(48),
+              attributionAlignment: Alignment.topRight,
+              onLongPress: (point) =>
+                  ref.read(orderControllerProvider.notifier).setPickupFromPin(point),
             ),
-          ),
-          PodwozkaSheet(
-            maxHeightFactor: 0.65,
-            // Pinned below the scrolling content — always visible.
-            footer: ready
-                ? FilledButton.icon(
-                    onPressed: order.canOrder && paymentError == null ? _order : null,
-                    icon: order.submitting
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(order.isReservation ? Icons.event : Icons.local_taxi),
-                    label: Text(
-                      order.isReservation
-                          ? 'Zarezerwuj na ${formatDateTime(order.scheduledAt!)}'
-                          : 'Zamów przejazd',
-                    ),
-                  )
-                : null,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AddressField(
-                  kind: AddressKind.pickup,
-                  label: 'Skąd',
-                  value: pickup?.address,
-                  placeholder: order.locating
-                      ? 'Ustalamy Twoją lokalizację…'
-                      : 'Wybierz miejsce odbioru',
-                  onTap: () => _search(pickup: true),
-                ),
-                const SizedBox(height: Space.xs),
-                AddressField(
-                  kind: AddressKind.destination,
-                  label: 'Dokąd',
-                  value: destination?.address,
-                  placeholder: 'Dokąd jedziesz?',
-                  onTap: () => _search(pickup: false),
-                ),
-                if (destination == null) ...[
-                  const SizedBox(height: Space.sm),
-                  const InlineMessage(
-                    'Wskazówka: przytrzymaj palec na mapie, aby ustawić miejsce odbioru.',
-                  ),
-                ],
-                if (ready) ...[
-                  const SizedBox(height: Space.sm),
-                  _WhenSelector(
-                    scheduledAt: order.scheduledAt,
-                    onNow: () => ref.read(orderControllerProvider.notifier).setSchedule(null),
-                    onLater: _pickSchedule,
-                  ),
-                  const SizedBox(height: Space.sm),
-                  _QuoteSummary(quote: quote, loading: order.quoting),
-                  const SizedBox(height: Space.sm),
-                  const _PaymentMethods(),
-                ],
-                if (ready && paymentError != null) ...[
-                  const SizedBox(height: Space.sm),
-                  InlineMessage(paymentError, kind: InlineMessageKind.error),
-                ],
-                if (order.error != null && order.error != paymentError) ...[
-                  const SizedBox(height: Space.sm),
-                  InlineMessage(order.error!, kind: InlineMessageKind.error),
-                  if (order.locationAccess case final access?
-                      when access.needsSettings && order.error == locationAccessMessage(access))
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () => unawaited(
-                          openLocationAccessSettings(ref.read(locationServiceProvider), access),
-                        ),
-                        icon: const Icon(Icons.settings),
-                        label: const Text('Otwórz ustawienia'),
-                      ),
-                    ),
-                ],
-                const _Reservations(),
-              ],
+            Positioned(
+              right: Space.md,
+              bottom: Space.sm,
+              child: FloatingActionButton(
+                heroTag: 'locate',
+                tooltip: 'Moja lokalizacja',
+                backgroundColor: scheme.surfaceContainerLowest,
+                foregroundColor: scheme.primary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
+                onPressed: order.locating
+                    ? null
+                    : () => ref.read(orderControllerProvider.notifier).locateMe(),
+                child: order.locating
+                    ? const SizedBox.square(
+                        dimension: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.my_location),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+        // Pinned below the scrolling content — always visible.
+        footer: ready
+            ? FilledButton.icon(
+                onPressed: order.canOrder && paymentError == null ? _order : null,
+                icon: order.submitting
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(order.isReservation ? Icons.event : Icons.local_taxi),
+                label: Text(
+                  order.isReservation
+                      ? 'Zarezerwuj na ${formatDateTime(order.scheduledAt!)}'
+                      : 'Zamów przejazd',
+                ),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AddressField(
+              kind: AddressKind.pickup,
+              label: 'Skąd',
+              value: pickup?.address,
+              placeholder: order.locating
+                  ? 'Ustalamy Twoją lokalizację…'
+                  : 'Wybierz miejsce odbioru',
+              onTap: () => _search(pickup: true),
+            ),
+            const SizedBox(height: Space.xs),
+            AddressField(
+              kind: AddressKind.destination,
+              label: 'Dokąd',
+              value: destination?.address,
+              placeholder: 'Dokąd jedziesz?',
+              onTap: () => _search(pickup: false),
+            ),
+            if (destination == null) ...[
+              const SizedBox(height: Space.sm),
+              const InlineMessage(
+                'Wskazówka: przytrzymaj palec na mapie, aby ustawić miejsce odbioru.',
+              ),
+            ],
+            if (ready) ...[
+              const SizedBox(height: Space.sm),
+              _WhenSelector(
+                scheduledAt: order.scheduledAt,
+                onNow: () => ref.read(orderControllerProvider.notifier).setSchedule(null),
+                onLater: _pickSchedule,
+              ),
+              const SizedBox(height: Space.sm),
+              _QuoteSummary(quote: quote, loading: order.quoting),
+              const SizedBox(height: Space.sm),
+              const _PaymentMethods(),
+            ],
+            if (ready && paymentError != null) ...[
+              const SizedBox(height: Space.sm),
+              InlineMessage(paymentError, kind: InlineMessageKind.error),
+            ],
+            if (order.error != null && order.error != paymentError) ...[
+              const SizedBox(height: Space.sm),
+              InlineMessage(order.error!, kind: InlineMessageKind.error),
+              if (order.locationAccess case final access?
+                  when access.needsSettings && order.error == locationAccessMessage(access))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => unawaited(
+                      openLocationAccessSettings(ref.read(locationServiceProvider), access),
+                    ),
+                    icon: const Icon(Icons.settings),
+                    label: const Text('Otwórz ustawienia'),
+                  ),
+                ),
+            ],
+            const _Reservations(),
+          ],
+        ),
       ),
     );
   }

@@ -43,6 +43,34 @@ void main() {
         return repo;
       }
 
+      for (final (width, height, keyboard) in [
+        (411.0, 914.0, 0.0),
+        (360.0, 690.0, 0.0),
+        (411.0, 914.0, 300.0),
+        (360.0, 690.0, 300.0),
+      ]) {
+        testWidgets(
+          'offer panel does not overflow on a ${width.round()}x${height.round()} dp phone '
+          '(keyboard ${keyboard.round()} dp)',
+          (tester) async {
+            await pump(
+              tester,
+              FakeWorkRepository()
+                ..online = true
+                ..offer = anOffer(),
+            );
+            tester.view
+              ..physicalSize = Size(width * 2.625, height * 2.625)
+              ..viewInsets = FakeViewPadding(bottom: keyboard * 2.625);
+            addTearDown(tester.view.resetViewInsets);
+            await tester.pump(const Duration(milliseconds: 300));
+
+            expect(find.text('Przyjmij'), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
       testWidgets('offer: countdown, route, price, accept / decline', (tester) async {
         final repo = await pump(
           tester,
