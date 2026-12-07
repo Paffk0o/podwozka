@@ -1,6 +1,7 @@
 """Driver applications, documents, admin review and the "approved driver" check."""
 
 import uuid
+from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
@@ -8,7 +9,6 @@ from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.schemas import GeoPoint
 from app.core.db import SessionDep
 from app.core.keycloak_admin import IdentityAdmin, IdentityAdminError
 from app.core.security import DriverDep, Principal, Role
@@ -30,7 +30,6 @@ from app.modules.drivers.storage import DocumentStorage, StoredBlob
 from app.modules.regions import service as regions_service
 from app.modules.rides.schemas import RideDriverInfo, Vehicle
 from app.modules.users import service as users_service
-from app.modules.users.models import User
 
 UPLOAD_LINK_TTL = timedelta(minutes=5)
 VIEW_LINK_TTL = timedelta(minutes=5)
@@ -314,8 +313,7 @@ ApprovedDriverDep = Annotated[ProfileRow, Depends(_approved_driver)]
 # --- Serialisation ---
 
 
-async def vehicle_of(session: AsyncSession, user_id: str) -> Vehicle:
-    row = await session.get(VehicleRow, user_id)
+def _vehicle(row: VehicleRow | None) -> Vehicle:
     if row is None:  # defensive: profiles are created with a vehicle
         return Vehicle(make="-", model="-", color="-", plate="-", seats=4)
     return Vehicle(
@@ -323,10 +321,19 @@ async def vehicle_of(session: AsyncSession, user_id: str) -> Vehicle:
     )
 
 
-async def driver_rating(session: AsyncSession, user_id: str) -> float | None:
-    from app.modules.rides.service import ActorRole, average_rating
+async def vehicle_of(session: AsyncSession, user_id: str) -> Vehicle:
+    return _vehicle(await session.get(VehicleRow, user_id))
 
-    return await average_rating(session, user_id, ActorRole.DRIVER)
+
+async def _vehicles(session: AsyncSession, user_ids: Collection[str]) -> dict[str, VehicleRow]:
+    rows = await session.execute(select(VehicleRow).where(VehicleRow.driver_id.in_(user_ids)))
+    return {row.driver_id: row for row in rows.scalars()}
+
+
+async def driver_ratings(session: AsyncSession, user_ids: Collection[str]) -> dict[str, float]:
+    from app.modules.rides.service import ActorRole, average_ratings
+
+    return await average_ratings(session, user_ids, ActorRole.DRIVER)
 
 
 def document_schema(row: DocumentRow) -> DriverDocument:
@@ -342,28 +349,59 @@ def document_schema(row: DocumentRow) -> DriverDocument:
 
 
 async def to_schema(session: AsyncSession, profile: ProfileRow) -> DriverProfile:
-    return DriverProfile(
-        user_id=profile.user_id,
-        status=DriverStatus(profile.status),
-        region_id=profile.region_id,
-        vehicle=await vehicle_of(session, profile.user_id),
-        documents=[document_schema(d) for d in await current_documents(session, profile.user_id)],
-        rejection_reason=profile.status_reason,
-        rating_avg=await driver_rating(session, profile.user_id),
-        online=profile.online,
-        approved_at=profile.approved_at,
-    )
+    return (await to_schemas(session, [profile]))[0]
 
 
-async def ride_driver_info(
-    session: AsyncSession, driver_id: str, location: GeoPoint | None = None
-) -> RideDriverInfo:
-    user = await session.get(User, driver_id)
-    return RideDriverInfo(
-        id=driver_id,
-        full_name=(user.full_name if user else None) or "Kierowca",
-        phone=user.phone if user else None,
-        rating_avg=await driver_rating(session, driver_id),
-        vehicle=await vehicle_of(session, driver_id),
-        location=location,
+async def to_schemas(session: AsyncSession, profiles: Sequence[ProfileRow]) -> list[DriverProfile]:
+    """A page of profiles in a fixed number of queries (no per-driver lookups)."""
+    if not profiles:
+        return []
+    ids = {profile.user_id for profile in profiles}
+    vehicles = await _vehicles(session, ids)
+    ratings = await driver_ratings(session, ids)
+    documents: dict[str, list[DriverDocument]] = {user_id: [] for user_id in ids}
+    rows = await session.execute(
+        select(DocumentRow)
+        .where(DocumentRow.driver_id.in_(ids), DocumentRow.replaced_at.is_(None))
+        .order_by(DocumentRow.type, DocumentRow.created_at)
     )
+    for row in rows.scalars():
+        documents[row.driver_id].append(document_schema(row))
+    return [
+        DriverProfile(
+            user_id=profile.user_id,
+            status=DriverStatus(profile.status),
+            region_id=profile.region_id,
+            vehicle=_vehicle(vehicles.get(profile.user_id)),
+            documents=documents[profile.user_id],
+            rejection_reason=profile.status_reason,
+            rating_avg=ratings.get(profile.user_id),
+            online=profile.online,
+            approved_at=profile.approved_at,
+        )
+        for profile in profiles
+    ]
+
+
+async def ride_driver_infos(
+    session: AsyncSession, driver_ids: Collection[str]
+) -> dict[str, RideDriverInfo]:
+    """Driver blocks of many rides at once: users, vehicles and ratings in one query each."""
+    ids = set(driver_ids)
+    if not ids:
+        return {}
+    users = await users_service.users_by_id(session, ids)
+    vehicles = await _vehicles(session, ids)
+    ratings = await driver_ratings(session, ids)
+    infos = {}
+    for driver_id in ids:
+        user = users.get(driver_id)
+        infos[driver_id] = RideDriverInfo(
+            id=driver_id,
+            full_name=(user.full_name if user else None) or "Kierowca",
+            phone=user.phone if user else None,
+            rating_avg=ratings.get(driver_id),
+            vehicle=_vehicle(vehicles.get(driver_id)),
+            location=None,
+        )
+    return infos

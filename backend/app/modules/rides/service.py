@@ -7,6 +7,7 @@ after the transaction commits (`commit()`).
 
 import logging
 import uuid
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -33,7 +34,6 @@ from app.modules.rides.schemas import (
     Ride,
     RideCreate,
     RideCreated,
-    RideDriverInfo,
     RidePage,
     RidePassengerInfo,
     RideStatus,
@@ -413,7 +413,7 @@ async def page_rides(
             query.order_by(RideRow.requested_at.desc(), RideRow.id).limit(limit).offset(offset)
         )
     ).scalars()
-    items = [await to_schema(session, ride, view) for ride in rows]
+    items = await to_schemas(session, list(rows), view)
     return RidePage(items=items, total=total, limit=limit, offset=offset)
 
 
@@ -508,17 +508,20 @@ async def rate(
         raise HTTPException(status.HTTP_409_CONFLICT, "Kurs został już oceniony") from None
 
 
-async def average_rating(session: AsyncSession, user_id: str, as_role: ActorRole) -> float | None:
-    """Average stars a user received in a role (as driver: rated by passengers, and vice versa)."""
+async def average_ratings(
+    session: AsyncSession, user_ids: Collection[str], as_role: ActorRole
+) -> dict[str, float]:
+    """Average stars each user received in a role (as driver: rated by passengers, and vice
+    versa), in one query; users never rated are left out."""
+    if not user_ids:
+        return {}
     from_role = ActorRole.PASSENGER if as_role == ActorRole.DRIVER else ActorRole.DRIVER
-    value = (
-        await session.execute(
-            select(func.avg(Rating.stars)).where(
-                Rating.to_user_id == user_id, Rating.from_role == from_role
-            )
-        )
-    ).scalar_one()
-    return round(float(value), 2) if value is not None else None
+    rows = await session.execute(
+        select(Rating.to_user_id, func.avg(Rating.stars))
+        .where(Rating.to_user_id.in_(set(user_ids)), Rating.from_role == from_role)
+        .group_by(Rating.to_user_id)
+    )
+    return {user_id: round(float(value), 2) for user_id, value in rows}
 
 
 # --- Serialisation ---
@@ -553,54 +556,74 @@ def passenger_phone_visible(ride: RideRow, view: RideView) -> bool:
     )
 
 
-async def _passenger_info(
-    session: AsyncSession, ride: RideRow, view: RideView
+def _passenger_info(
+    ride: RideRow, view: RideView, user: User | None, rating: float | None
 ) -> RidePassengerInfo:
-    user = await session.get(User, ride.passenger_id)
     return RidePassengerInfo(
         id=ride.passenger_id,
         full_name=(user.full_name if user else None) or "Pasażer",
         phone=user.phone if user is not None and passenger_phone_visible(ride, view) else None,
-        rating_avg=await average_rating(session, ride.passenger_id, ActorRole.PASSENGER),
+        rating_avg=rating,
     )
-
-
-async def _driver_info(session: AsyncSession, ride: RideRow) -> RideDriverInfo | None:
-    if ride.driver_id is None:
-        return None
-    from app.modules.drivers import service as drivers_service  # avoid an import cycle
-
-    return await drivers_service.ride_driver_info(session, ride.driver_id)
 
 
 async def to_schema(session: AsyncSession, ride: RideRow, view: RideView) -> Ride:
     """`view`: see `RideView`. The passenger's phone only per `passenger_phone_visible`."""
-    return Ride(
-        id=ride.id,
-        status=RideStatus(ride.status),
-        region_id=ride.region_id,
-        pickup=_place(ride.pickup_location, ride.pickup_address, ride.pickup_place_id),
-        destination=_place(
-            ride.destination_location, ride.destination_address, ride.destination_place_id
-        ),
-        scheduled_at=ride.scheduled_at,
-        requested_at=ride.requested_at,
-        accepted_at=ride.accepted_at,
-        started_at=ride.started_at,
-        completed_at=ride.completed_at,
-        cancelled_at=ride.cancelled_at,
-        cancel_reason=ride.cancel_reason,
-        price=ride.price,
-        currency=ride.currency,
-        payment_method=PaymentMethod(ride.payment_method),
-        payment_status=PaymentStatus(ride.payment_status),
-        distance_m=ride.distance_m,
-        duration_s=ride.duration_s,
-        route_polyline=ride.route_polyline,
-        passenger_note=ride.passenger_note,
-        driver=await _driver_info(session, ride),
-        passenger=None if view == "passenger" else await _passenger_info(session, ride, view),
+    return (await to_schemas(session, [ride], view))[0]
+
+
+async def to_schemas(session: AsyncSession, rides: Sequence[RideRow], view: RideView) -> list[Ride]:
+    """Many rides in a fixed number of queries: drivers, passengers and ratings are loaded
+    for the whole list at once (no per-ride lookups)."""
+    from app.modules.drivers import service as drivers_service  # avoid an import cycle
+
+    drivers = await drivers_service.ride_driver_infos(
+        session, {ride.driver_id for ride in rides if ride.driver_id is not None}
     )
+    passengers: dict[str, User] = {}
+    passenger_ratings: dict[str, float] = {}
+    if view != "passenger" and rides:
+        passenger_ids = {ride.passenger_id for ride in rides}
+        passengers = await users_service.users_by_id(session, passenger_ids)
+        passenger_ratings = await average_ratings(session, passenger_ids, ActorRole.PASSENGER)
+    return [
+        Ride(
+            id=ride.id,
+            status=RideStatus(ride.status),
+            region_id=ride.region_id,
+            pickup=_place(ride.pickup_location, ride.pickup_address, ride.pickup_place_id),
+            destination=_place(
+                ride.destination_location, ride.destination_address, ride.destination_place_id
+            ),
+            scheduled_at=ride.scheduled_at,
+            requested_at=ride.requested_at,
+            accepted_at=ride.accepted_at,
+            started_at=ride.started_at,
+            completed_at=ride.completed_at,
+            cancelled_at=ride.cancelled_at,
+            cancel_reason=ride.cancel_reason,
+            price=ride.price,
+            currency=ride.currency,
+            payment_method=PaymentMethod(ride.payment_method),
+            payment_status=PaymentStatus(ride.payment_status),
+            distance_m=ride.distance_m,
+            duration_s=ride.duration_s,
+            route_polyline=ride.route_polyline,
+            passenger_note=ride.passenger_note,
+            driver=drivers.get(ride.driver_id) if ride.driver_id is not None else None,
+            passenger=(
+                None
+                if view == "passenger"
+                else _passenger_info(
+                    ride,
+                    view,
+                    passengers.get(ride.passenger_id),
+                    passenger_ratings.get(ride.passenger_id),
+                )
+            ),
+        )
+        for ride in rides
+    ]
 
 
 async def created_response(

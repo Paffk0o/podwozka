@@ -1,3 +1,5 @@
+from collections.abc import Collection
+
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +14,14 @@ async def get_user(session: AsyncSession, user_id: str) -> User | None:
     if user is None or user.deleted_at is not None:
         return None
     return user
+
+
+async def users_by_id(session: AsyncSession, user_ids: Collection[str]) -> dict[str, User]:
+    """Many profiles in one query (list serialisation); missing ids are left out."""
+    if not user_ids:
+        return {}
+    rows = await session.execute(select(User).where(User.id.in_(set(user_ids))))
+    return {user.id: user for user in rows.scalars()}
 
 
 async def upsert_me(session: AsyncSession, principal: Principal, data: MeUpsert) -> User:
