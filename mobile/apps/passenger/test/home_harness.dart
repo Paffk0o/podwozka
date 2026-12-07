@@ -11,13 +11,14 @@ import 'package:podwozka_passenger/home_screen.dart';
 
 import 'fakes.dart';
 
-final _png = base64Decode(
+final transparentPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
 );
 
-class _OfflineTiles extends TileProvider {
+class OfflineTiles extends TileProvider {
   @override
-  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) => MemoryImage(_png);
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
+      MemoryImage(transparentPng);
 }
 
 Future<ProviderContainer> pumpHome(
@@ -48,7 +49,7 @@ Future<ProviderContainer> pumpHome(
           MapTilesConfig(
             urlTemplate: 'https://t/{z}/{x}/{y}.png',
             userAgentPackageName: 'test',
-            tileProvider: _OfflineTiles(),
+            tileProvider: OfflineTiles(),
           ),
         ),
       ],
