@@ -77,7 +77,7 @@ To **nie** jest piramida testów. Te narzędzia nie uruchamiają scenariuszy —
 | **flutter analyze** | `mobile` → „Analiza” | błędy statyczne i ostrzeżenia Darta/Fluttera |
 | **Kontrola kontraktu API** | `contract` → „Wygeneruj kontrakt i klienta” + „Brak rozjazdu z commitem” | regeneruje `openapi/openapi.json` i `mobile/packages/api_client` z kodu backendu i porównuje z commitem — rozjazd backend ↔ klient Dart = czerwone CI |
 | **Pokrycie kodu** | `backend` → „Testy” (`pytest --cov`), `mobile` → „Testy z pokryciem” (`flutter test --coverage`) | które linie/gałęzie nie są dotknięte żadnym testem |
-| **SonarQube Cloud (Quality Gate)** | `sonar` | błędy, „code smells”, podatności, duplikaty, spadek pokrycia na nowym kodzie; bez `SONAR_TOKEN` job się wywala |
+| **SonarQube Cloud (Quality Gate)** | `sonar` | błędy, „code smells”, podatności, duplikaty, spadek pokrycia na nowym kodzie; bez `SONAR_TOKEN` job się wywala (poza PR z forka i Dependabotem) |
 | **Bicep build, testy skryptów Keycloaka** | `infra` | błędy w infrastrukturze jako kodzie |
 
 Pokrycie (stan z PR-ów #101 i #102):
@@ -206,7 +206,7 @@ Wniosek: telefon pasażera widzi tylko przypisany kierowca (RODO, PR #92) — ta
 | `test_push_notifications.py` | I | rejestracja tokenów urządzeń, push o zdarzeniach kursu i rezerwacji | `test_delivery_sends_to_all_devices_and_forgets_dead_tokens`, `test_broker_outage_does_not_fail_the_request` |
 | `test_push_senders.py` | U | wysyłka FCM na fałszywym SDK | błędy FCM obsłużone |
 | Flutter: `packages/core/test/push_service_test.dart` (15) | U | `PushService`: zgoda, rejestracja, odświeżanie tokena | `API errors never break login or logout` |
-| Flutter: `apps/*/test/push_navigation_test.dart`, `push_test.dart` | U / I | kliknięcie powiadomienia otwiera właściwy ekran | nawigacja z push |
+| Flutter: `apps/passenger` i `apps/driver` — `test/push_navigation_test.dart`, `push_test.dart` | U / I | kliknięcie powiadomienia otwiera właściwy ekran | nawigacja z push |
 
 ### 3.12 Wydajność (N+1)
 
@@ -222,7 +222,7 @@ Najlepsze historie na obronę. Schemat: problem → test → wniosek.
 
 1. **Wyścigi (PR #100).**
    - Problem: dwa równoległe żądania mogły zepsuć stan — dwa zamówienia „teraz” naraz, dwóch kierowców na jedną rezerwację, podwójna ocena.
-   - Testy: `test_two_parallel_orders_now_create_one_ride` (wynik zawsze `[201, 409]`, „Masz już aktywny kurs”), `test_only_one_of_two_racing_drivers_gets_the_reservation`, `test_one_driver_cannot_take_two_overlapping_reservations_in_parallel`, `test_parallel_ratings_of_one_ride_give_409_not_500`, `test_concurrent_distinct_events_are_serialised` (webhooki).
+   - Testy: `test_two_parallel_orders_now_create_one_ride` (wynik zawsze `[201, 409]`, „Masz już aktywny kurs”), `test_only_one_of_two_racing_drivers_gets_the_reservation`, `test_one_driver_cannot_take_two_overlapping_reservations_in_parallel`, `test_parallel_ratings_of_one_ride_give_409_not_500`. (Osobno, z Etapu 3 / PR #63: `test_concurrent_distinct_events_are_serialised` — równoległe webhooki Stripe przetwarzane po kolei; nie jest częścią tezy „padał na starym kodzie”.)
    - Wniosek: na starym kodzie te testy padały (podwójny kurs, 500 zamiast 409); po poprawce (blokady) przechodzą. To dowód wiarygodności — test, który padł przed poprawką, naprawdę wykrywa błąd.
 2. **N+1 (PR #100).**
    - Problem: listy kursów, giełda i lista kierowców robiły osobne zapytanie dla każdego wiersza.
