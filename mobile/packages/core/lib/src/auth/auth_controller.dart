@@ -1,9 +1,19 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers.dart';
 import '../push/push_service.dart';
 import 'auth_service.dart';
 import 'auth_tokens.dart';
+
+/// App-specific work that must happen while the access token is still valid, right before
+/// the session ends (the driver app goes offline here). Failures never block the logout.
+final beforeLogoutProvider = Provider<Future<void> Function()>((ref) => () async {});
+
+/// How long the [beforeLogoutProvider] hook may delay the logout (e.g. offline network).
+const beforeLogoutTimeout = Duration(seconds: 5);
 
 /// Session state for the UI: `AsyncData(null)` = signed out, `AsyncData(tokens)` = signed in.
 class AuthController extends AsyncNotifier<AuthTokens?> {
@@ -27,8 +37,14 @@ class AuthController extends AsyncNotifier<AuthTokens?> {
     }
   }
 
-  /// Unregisters the push token first — the API call still needs the access token.
+  /// Runs [beforeLogoutProvider] and unregisters the push token first — both API calls still
+  /// need the access token. Neither can block the logout (bounded in time, errors ignored).
   Future<void> logout() async {
+    try {
+      await ref.read(beforeLogoutProvider)().timeout(beforeLogoutTimeout);
+    } on Object catch (error) {
+      debugPrint('Pre-logout step failed: $error');
+    }
     await ref.read(pushServiceProvider).stop();
     await ref.read(authServiceProvider).logout();
   }

@@ -21,6 +21,17 @@ class FakeBrowserEnvironment implements BrowserEnvironment {
 
   final Map<String, String> session = {};
   final List<Uri> navigations = [];
+  final List<void Function()> _restoreCallbacks = [];
+
+  /// The page comes back from the back/forward cache.
+  void restorePageFromCache() {
+    for (final callback in List.of(_restoreCallbacks)) {
+      callback();
+    }
+  }
+
+  @override
+  void onPageRestored(void Function() callback) => _restoreCallbacks.add(callback);
 
   @override
   void navigateTo(Uri url) => navigations.add(url);

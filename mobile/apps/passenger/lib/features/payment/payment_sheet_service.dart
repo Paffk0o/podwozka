@@ -39,6 +39,12 @@ abstract interface class PaymentSheetService {
 /// Shown when the sheet failed without a usable message (also for non-Stripe errors).
 const paymentSheetGenericError = 'Płatność nie powiodła się.';
 
+/// Shown when the ride waits for a card/BLIK payment but the app no longer has the
+/// `client_secret` (it is never stored, so a restart loses it).
+const paymentResumeLostMessage =
+    'Nie można wznowić płatności po ponownym uruchomieniu aplikacji — '
+    'anuluj zamówienie i zamów ponownie.';
+
 /// Maps a Stripe error to what the UI shows.
 PaymentSheetResult paymentSheetResultFromError(StripeException e) {
   if (e.error.code == FailureCode.Canceled) return const PaymentSheetDismissed();
@@ -125,12 +131,18 @@ String _blikStatus(PaymentStatus status) => switch (status) {
   _ => 'czekamy na płatność',
 };
 
-/// The backend cancels an unpaid card/BLIK ride after 15 minutes
-/// (`cancelled_by_passenger`, payment `cancelled`, never paid).
+/// `cancel_reason` the backend sets when it cancels an unpaid card/BLIK ride after the payment
+/// timeout (`backend/app/modules/payments/service.py`). MUST match the backend text exactly;
+/// the contract has no machine-readable code for it (a code field would be the clean fix).
+const paymentNotConfirmedReason = 'Płatność nie została potwierdzona';
+
+/// The backend cancels an unpaid card/BLIK ride after 15 minutes (`cancelled_by_passenger`,
+/// reason [paymentNotConfirmedReason]). Other cancellations (by the passenger, by the system)
+/// have other reasons and must not get the „nothing was charged” message.
 bool paymentNotConfirmed(Ride ride) =>
     ride.paymentMethod != PaymentMethod.cash &&
     ride.status == RideStatus.cancelledByPassenger &&
-    ride.cancelReason == 'Płatność nie została potwierdzona';
+    ride.cancelReason == paymentNotConfirmedReason;
 
 /// Whether the payment of a finished ride reached its final state (nothing more to wait for).
 bool paymentSettled(Ride ride) {

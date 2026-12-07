@@ -8,7 +8,8 @@
 ///
 /// Defaults target the local `docker compose` setup. On an Android emulator/device run
 /// `adb reverse tcp:8000 tcp:8000 && adb reverse tcp:8080 tcp:8080` first, so that
-/// `localhost` inside the phone reaches your computer.
+/// `localhost` inside the phone reaches your computer, and start the app with
+/// `--dart-define=ALLOW_INSECURE_HTTP=true` (plain http is refused by default).
 class AppConfig {
   const AppConfig({
     required this.appName,
@@ -26,7 +27,7 @@ class AppConfig {
     oidcIssuer: String.fromEnvironment('OIDC_ISSUER', defaultValue: _localIssuer),
     clientId: 'passenger-app',
     redirectScheme: 'pl.podwozka.passenger',
-    allowInsecureHttp: bool.fromEnvironment('ALLOW_INSECURE_HTTP', defaultValue: true),
+    allowInsecureHttp: bool.fromEnvironment('ALLOW_INSECURE_HTTP', defaultValue: false),
   );
 
   /// Local defaults for the driver app.
@@ -36,7 +37,7 @@ class AppConfig {
     oidcIssuer: String.fromEnvironment('OIDC_ISSUER', defaultValue: _localIssuer),
     clientId: 'driver-app',
     redirectScheme: 'pl.podwozka.driver',
-    allowInsecureHttp: bool.fromEnvironment('ALLOW_INSECURE_HTTP', defaultValue: true),
+    allowInsecureHttp: bool.fromEnvironment('ALLOW_INSECURE_HTTP', defaultValue: false),
   );
 
   static const _localApi = 'http://localhost:8000';
@@ -53,6 +54,7 @@ class AppConfig {
   final String redirectScheme;
 
   /// Only for local development against http://localhost (Android AppAuth refuses http otherwise).
+  /// Off by default; enable explicitly with `--dart-define=ALLOW_INSECURE_HTTP=true`.
   final bool allowInsecureHttp;
 
   /// `app` of the push device token (`passenger`, `driver`, `admin`) — from the client id.

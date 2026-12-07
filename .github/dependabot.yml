@@ -38,6 +38,30 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
+  # Obrazy bazowe poza backendem: Keycloak, Postgres/PostGIS i panel admina (nginx).
+  # Wersje w docker-compose.yml i infra/azure/resources.bicep (Redis, Mailpit...) trzeba
+  # podbijać ręcznie razem z Dockerfile'ami (te same numery, żeby lokalnie = staging).
+  - package-ecosystem: docker
+    directory: /infra/keycloak
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directory: /infra/postgres
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directory: /mobile/apps/admin_web
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }

@@ -9,6 +9,12 @@ on:
   push:
     branches: ["regen/**"]
 
+# Risk: this workflow pushes with a token that can write to the repository, and it runs code from
+# the pushed branch (gen-api-client.sh, pub/uv dependencies). So it must never run for code from
+# forks: `push` events of a fork run in the fork (without this repo's token), and the job
+# condition below additionally refuses to run in any fork. Do NOT switch the trigger to
+# `pull_request_target` / `workflow_run` on untrusted branches. Only `contents` is granted;
+# no other scope (packages, id-token, ...) is needed.
 permissions:
   contents: write
 
@@ -22,14 +28,16 @@ env:
 
 jobs:
   regen:
+    if: github.event.repository.fork == false
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
