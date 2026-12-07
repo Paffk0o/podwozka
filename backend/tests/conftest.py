@@ -92,14 +92,19 @@ def _test_verifier() -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _migrate_db() -> None:
+def _migrate_db(request: pytest.FixtureRequest) -> None:
+    # Unit tests need no database: skip migrations when the selection holds nothing else.
+    if all(item.get_closest_marker("unit") for item in request.session.items):
+        return
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     command.upgrade(cfg, "head")
 
 
 @pytest.fixture(autouse=True)
-async def _clean_db() -> AsyncIterator[None]:
+async def _clean_db(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     yield
+    if request.node.get_closest_marker("unit"):
+        return  # unit tests never touch Postgres or Redis
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with get_engine().begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))

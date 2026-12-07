@@ -75,6 +75,26 @@ Endpointy z kontraktu v1 już istnieją jako stuby (`not_implemented()` → 501)
 - Testuj reguły biznesowe i uprawnienia (kto może co), nie tylko „200 OK”.
 - Quality Gate: pokrycie nowego kodu ≥ 80%.
 
+### Testy: piramida
+
+Każdy plik `tests/test_*.py` ma na górze `pytestmark = pytest.mark.<poziom>` (`--strict-markers`: nieznany marker = błąd). Plik = jedna funkcja biznesowa (`test_ordering_*`, `test_payments_*`, `test_dispatch_*`...), nazwy testów opisują zachowanie: `test_<kto/co>_<efekt>_<warunek>`.
+
+| Poziom | Co to jest | Infrastruktura | Gdzie |
+|---|---|---|---|
+| `unit` | czysta logika: cennik, tabele przejść statusów, reguły płatności i zarobków, geometria, walidacja schematów, adaptery z fake'ami | brak (bez Postgresa, Redisa i HTTP) | m.in. `test_pricing_calculator.py`, `test_pricing_edge_cases.py`, `test_rides_state_machine.py`, `test_payments_rules.py`, `test_earnings_rules.py`, `test_geo_helpers.py`, `test_schemas_validation.py` |
+| `integration` | API przez klienta HTTP na prawdziwym Postgresie/Redisie (docker compose), WebSocket, webhooki | Postgres + Redis | pozostałe `tests/test_*.py` |
+| `e2e` | pełny scenariusz biznesowy przez wiele endpointów i ról (pasażer, kierowca, admin, Stripe webhook) | Postgres + Redis | `tests/e2e/` |
+
+```bash
+uv run python -m pytest -m unit          # sekundy, działa bez dockera
+uv run python -m pytest -m integration
+uv run python -m pytest -m e2e
+uv run python -m pytest                  # wszystko (tak robi CI)
+uv run python -m pytest --cov --cov-report=term   # pokrycie
+```
+
+Test jednostkowy nie może dotykać bazy/Redisa: `conftest.py` pomija dla markera `unit` migracje i czyszczenie. Nowy plik testowy dostaje marker już przy tworzeniu; plik mieszany rozdziel na dwa.
+
 ## Zależności do dodania przy implementacji (z zarysu)
 
 celery 5.6, stripe 17.1, firebase-admin 7.7, azure-storage-blob 12.31. Dodawaj przez `uv add`, w PR z funkcją, która ich używa.
