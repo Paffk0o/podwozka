@@ -1,0 +1,5 @@
+tags:
+  unit:
+    # Pure logic without widgets: formatters, validators, state machines, controllers on a ProviderContainer, protocol clients (fakes instead of plugins).
+  widget:
+    # Screen + controller + fake repository rendered with testWidgets (integration of layers without a device).

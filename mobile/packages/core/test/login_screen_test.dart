@@ -1,3 +1,6 @@
+@Tags(['widget'])
+library;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -43,42 +46,46 @@ Future<FakeAuthController> _pump(WidgetTester tester, AsyncValue<AuthTokens?> au
 }
 
 void main() {
-  testWidgets('renders title, subtitle and the login button', (tester) async {
-    await _pump(tester, const AsyncData(null));
+  group('Login screen', () {
+    testWidgets('renders title, subtitle and the login button', (tester) async {
+      await _pump(tester, const AsyncData(null));
 
-    expect(find.text('Podwózka Kierowca'), findsOneWidget);
-    expect(find.text('Jeździj w swojej gminie.'), findsOneWidget);
-    expect(find.text('Zaloguj się lub załóż konto'), findsOneWidget);
-    expect(find.byType(InlineMessage), findsNothing);
-  });
+      expect(find.text('Podwózka Kierowca'), findsOneWidget);
+      expect(find.text('Jeździj w swojej gminie.'), findsOneWidget);
+      expect(find.text('Zaloguj się lub załóż konto'), findsOneWidget);
+      expect(find.byType(InlineMessage), findsNothing);
+    });
 
-  testWidgets('tapping the button starts the login', (tester) async {
-    final fake = await _pump(tester, const AsyncData(null));
+    testWidgets('tapping the button starts the login', (tester) async {
+      final fake = await _pump(tester, const AsyncData(null));
 
-    await tester.tap(find.text('Zaloguj się lub załóż konto'));
-    await tester.pump();
+      await tester.tap(find.text('Zaloguj się lub załóż konto'));
+      await tester.pump();
 
-    expect(fake.logins, 1);
-  });
+      expect(fake.logins, 1);
+    });
 
-  testWidgets('a failed login shows an error message and the button stays usable', (tester) async {
-    final fake = await _pump(tester, const AsyncData(null));
-    fake.failLogin = true;
+    testWidgets('a failed login shows an error message and the button stays usable', (
+      tester,
+    ) async {
+      final fake = await _pump(tester, const AsyncData(null));
+      fake.failLogin = true;
 
-    await tester.tap(find.text('Zaloguj się lub załóż konto'));
-    await tester.pump();
+      await tester.tap(find.text('Zaloguj się lub załóż konto'));
+      await tester.pump();
 
-    expect(find.textContaining('Nie udało się zalogować'), findsOneWidget);
-    await tester.tap(find.text('Zaloguj się lub załóż konto'));
-    expect(fake.logins, 2);
-  });
+      expect(find.textContaining('Nie udało się zalogować'), findsOneWidget);
+      await tester.tap(find.text('Zaloguj się lub załóż konto'));
+      expect(fake.logins, 2);
+    });
 
-  testWidgets('while logging in the button is disabled and shows a spinner', (tester) async {
-    final fake = await _pump(tester, const AsyncLoading());
+    testWidgets('while logging in the button is disabled and shows a spinner', (tester) async {
+      final fake = await _pump(tester, const AsyncLoading());
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.text('Zaloguj się lub załóż konto'), findsNothing);
-    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
-    expect(fake.logins, 0);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Zaloguj się lub załóż konto'), findsNothing);
+      expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+      expect(fake.logins, 0);
+    });
   });
 }
