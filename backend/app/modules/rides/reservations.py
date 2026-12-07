@@ -17,7 +17,9 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import events
+from app.modules.drivers import service as drivers_service
 from app.modules.drivers.models import DriverProfile
+from app.modules.drivers.schemas import DriverStatus
 from app.modules.notifications.service import notify
 from app.modules.rides import service
 from app.modules.rides.models import Ride
@@ -47,6 +49,12 @@ async def board(session: AsyncSession, driver: DriverProfile) -> list[Ride]:
 
 async def claim(session: AsyncSession, driver: DriverProfile, ride_id: uuid.UUID) -> Ride:
     driver_id, region_id = driver.user_id, driver.region_id
+    # Lock the driver's profile first (same order as the suspension: profile, then rides), so
+    # two parallel claims of one driver run one after another and the overlap check below
+    # sees the reservation the other one has just taken.
+    profile = await drivers_service.get_profile(session, driver_id, for_update=True)
+    if profile is None or profile.status != DriverStatus.APPROVED:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Konto kierowcy nie jest aktywne")
     ride = await service.get_ride_for_update(session, ride_id)
     if ride is None or ride.region_id != region_id or ride.scheduled_at is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Reservation not found")

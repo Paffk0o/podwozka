@@ -23,15 +23,15 @@ class PushSender(Protocol):
         ...
 
 
+# Only these data keys reach the log: title, body and other values may carry personal data
+# (addresses, names) and device tokens are credentials.
+LOGGED_DATA_KEYS = frozenset({"type", "ride_id", "offer_id"})
+
+
 class LoggingPushSender:
     def send(self, tokens: list[str], title: str, body: str, data: dict[str, str]) -> list[str]:
-        log.info(
-            "push (not sent, no FCM credentials) to %d device(s): %s — %s %s",
-            len(tokens),
-            title,
-            body,
-            data,
-        )
+        safe = {key: value for key, value in data.items() if key in LOGGED_DATA_KEYS}
+        log.info("push (not sent, no FCM credentials) to %d device(s): %s", len(tokens), safe)
         return []
 
 

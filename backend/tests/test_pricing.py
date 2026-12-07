@@ -198,6 +198,17 @@ async def test_quote_rejections(
         assert response.status_code == 422, body
 
 
+async def test_place_id_longer_than_the_column_is_rejected(
+    client: AsyncClient, seeded: None, passenger_headers: dict[str, str]
+) -> None:
+    """422 from validation, not 500 from the database (place_id columns are String(300))."""
+    for place_id, expected in (("p" * 300, 201), ("p" * 301, 422)):
+        body = {"pickup": {**WIELICZKA, "place_id": place_id}, "destination": KRAKOW}
+        response = await client.post("/quotes", headers=passenger_headers, json=body)
+        assert response.status_code == expected, response.text
+    assert response.json()["detail"][0]["loc"] == ["body", "pickup", "place_id"]
+
+
 async def test_region_without_tariff_cannot_be_quoted(
     client: AsyncClient, admin_headers: dict[str, str], passenger_headers: dict[str, str]
 ) -> None:

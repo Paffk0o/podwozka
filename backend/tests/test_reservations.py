@@ -1,18 +1,21 @@
 import asyncio
 import json
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from starlette.testclient import TestClient
 
 from app.core.db import get_sessionmaker
 from app.core.redis import get_redis
 from app.main import app
+from app.modules.drivers.models import DriverProfile
 from app.modules.rides import reservations
 from app.modules.rides.models import Ride
 from tests.conftest import KRAKOW, NIEPOLOMICE, WIELICZKA, TokenFactory, auth
@@ -120,6 +123,50 @@ async def test_only_one_of_two_racing_drivers_gets_the_reservation(
         client.post(url, headers=driver_headers(make_token, "b")),
     )
     assert sorted(r.status_code for r in responses) == [200, 409]
+
+
+async def test_one_driver_cannot_take_two_overlapping_reservations_in_parallel(
+    client: AsyncClient,
+    passenger_headers: dict[str, str],
+    make_token: TokenFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await make_driver("d1")
+    first = await reserve(client, passenger_headers, hours=3)
+    close = await reserve(client, passenger_headers, hours=3.3)
+    commit = reservations.service.commit
+
+    async def slow_commit(session: Any) -> None:
+        await asyncio.sleep(0.3)  # both overlap checks would run before either commit
+        await commit(session)
+
+    monkeypatch.setattr(reservations.service, "commit", slow_commit)
+    headers = driver_headers(make_token, "d1")
+    responses = await asyncio.gather(
+        *(
+            client.post(f"/drivers/me/scheduled-board/{ride['id']}/claim", headers=headers)
+            for ride in (first, close)
+        )
+    )
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    loser = next(r for r in responses if r.status_code == 409)
+    assert loser.json()["detail"] == "Masz już rezerwację w tym czasie"
+    async with get_sessionmaker()() as session:
+        taken = await session.scalar(
+            select(func.count()).select_from(Ride).where(Ride.driver_id == "d1")
+        )
+    assert taken == 1
+
+
+async def test_claim_rechecks_the_locked_profile() -> None:
+    """Suspended after the request's approval check, before the claim locked the profile."""
+    await make_driver("late", status="suspended")
+    async with get_sessionmaker()() as session:
+        profile = await session.get(DriverProfile, "late")
+        assert profile is not None
+        with pytest.raises(HTTPException) as exc:
+            await reservations.claim(session, profile, uuid.uuid4())
+    assert exc.value.status_code == 403
 
 
 async def test_claim_rules(

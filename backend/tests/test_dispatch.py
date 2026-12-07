@@ -66,7 +66,7 @@ async def test_offer_goes_to_the_nearest_free_driver(
     assert offer["pickup_eta_s"] > 0
     assert offer["ride"]["passenger"]["id"] == "passenger-1"  # drivers see who they pick up
     assert (await current(client, driver_headers(make_token, "far")))["pending_offer"] is None
-    assert task_queue.expiries == [(offer["id"], 20.0)]
+    assert task_queue.expiries == [(offer["id"], 22.0)]  # 20 s to decide + 2 s accept grace
 
 
 async def test_accept_assigns_driver_and_notifies_passenger(
@@ -158,6 +158,51 @@ async def test_expired_offer_goes_to_next_driver(
 
     # A second expiry run (e.g. the beat sweeper) is a no-op.
     assert await expire_now(offer["id"]) is False
+
+
+async def set_offer_expiry(offer_id: str, ago: timedelta) -> None:
+    async with get_sessionmaker()() as session:
+        await session.execute(
+            update(RideOffer)
+            .where(RideOffer.id == offer_id)
+            .values(expires_at=datetime.now(UTC) - ago)
+        )
+        await session.commit()
+
+
+async def test_accept_grace_keeps_a_late_tap_valid(
+    client: AsyncClient, passenger_headers: dict[str, str], make_token: TokenFactory
+) -> None:
+    """The expiry task must not take the offer away while a tap within the grace is in flight."""
+    await make_driver("d1", km_from_pickup=1)
+    await make_driver("next", km_from_pickup=3)
+    ride = await order_now(client, passenger_headers)
+    headers = driver_headers(make_token, "d1")
+    offer = (await current(client, headers))["pending_offer"]
+
+    await set_offer_expiry(offer["id"], timedelta(seconds=1))  # past expires_at, within grace
+    async with get_sessionmaker()() as session:
+        assert await dispatch.expire_offer(session, uuid.UUID(offer["id"])) is False
+    assert await offers_of(ride["id"]) == [("d1", "pending")]
+    accepted = await client.post(f"/drivers/me/offers/{offer['id']}/accept", headers=headers)
+    assert accepted.status_code == 200, accepted.text
+    assert await ride_status(ride["id"]) == "accepted"
+
+
+async def test_offer_expires_once_the_grace_is_over(
+    client: AsyncClient, passenger_headers: dict[str, str], make_token: TokenFactory
+) -> None:
+    await make_driver("d1", km_from_pickup=1)
+    ride = await order_now(client, passenger_headers)
+    headers = driver_headers(make_token, "d1")
+    offer = (await current(client, headers))["pending_offer"]
+
+    await set_offer_expiry(offer["id"], dispatch.ACCEPT_GRACE + timedelta(seconds=1))
+    late = await client.post(f"/drivers/me/offers/{offer['id']}/accept", headers=headers)
+    assert late.status_code == 409
+    async with get_sessionmaker()() as session:
+        assert await dispatch.expire_offer(session, uuid.UUID(offer["id"])) is True
+    assert await offers_of(ride["id"]) == [("d1", "expired")]
 
 
 async def test_only_one_of_two_racing_drivers_wins(

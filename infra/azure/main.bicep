@@ -77,6 +77,17 @@ param stripeWebhookSecret string = ''
 @secure()
 param firebaseCredentialsJsonBase64 string = ''
 
+@description('GitHub deploy identity: custom = narrow custom roles (default), contributor = Contributor on the resource group (fallback). See resources.bicep.')
+@allowed(['custom', 'contributor'])
+param deployIdentityRole string = 'custom'
+
+@description('Database backup job schedule (cron, UTC; container mode only). Default: daily at 03:00 UTC.')
+param backupCron string = '0 3 * * *'
+
+@description('Days a database backup is kept (lifecycle policy on db-backups/daily/)')
+@minValue(1)
+param backupRetentionDays int = 14
+
 var tags = { 'azd-env-name': environmentName, project: 'podwozka' }
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -111,6 +122,9 @@ module resources 'resources.bicep' = {
     stripeSecretKey: stripeSecretKey
     stripeWebhookSecret: stripeWebhookSecret
     firebaseCredentialsJsonBase64: firebaseCredentialsJsonBase64
+    deployIdentityRole: deployIdentityRole
+    backupCron: backupCron
+    backupRetentionDays: backupRetentionDays
   }
 }
 
@@ -125,3 +139,5 @@ output KEYCLOAK_URL string = resources.outputs.keycloakUrl
 output MIGRATION_JOB_NAME string = resources.outputs.migrationJobName
 output API_APP_NAME string = resources.outputs.apiAppName
 output GITHUB_DEPLOY_CLIENT_ID string = resources.outputs.deployIdentityClientId
+output AZURE_STORAGE_ACCOUNT_NAME string = resources.outputs.storageAccountName
+output DB_BACKUP_JOB_NAME string = resources.outputs.backupJobName

@@ -38,6 +38,17 @@ param stripeWebhookSecret string
 @secure()
 param firebaseCredentialsJsonBase64 string
 
+@description('custom = narrow custom roles for the GitHub deploy identity (default); contributor = the old Contributor on the resource group (fallback)')
+@allowed(['custom', 'contributor'])
+param deployIdentityRole string
+
+@description('Schedule of the database backup job (cron, UTC), container mode only')
+param backupCron string
+
+@description('Days a database backup is kept in the blob container db-backups (lifecycle policy)')
+@minValue(1)
+param backupRetentionDays int
+
 var token = uniqueString(subscription().id, resourceGroup().id)
 var placeholderImage = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 var postgresAdmin = 'podwozka'
@@ -49,6 +60,8 @@ var postgresName = 'ca-postgres'
 var adminName = 'ca-admin'
 var postgresIsFlexible = postgresMode == 'flexible'
 var migrationJobName = 'job-migrate'
+var backupJobName = 'job-pg-backup'
+var backupContainerName = 'db-backups'
 
 // --- monitoring ---
 
@@ -95,15 +108,129 @@ var roles = {
   contributor: 'b24988ac-6180-42a0-ab88-20f7382dd24c'
   acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
   acrPush: '8311e382-0749-4cb8-b61a-304f252e45ec'
+  storageBlobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+  managedIdentityOperator: 'f1a07417-d97a-45cb-824c-7a7467783830'
 }
 
-// Contributor on this resource group only: update container apps, start the migration job.
-resource deployContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+// What .github/workflows/deploy.yml does with this identity (and nothing more):
+//   az acr login + docker push (AcrPush below), az containerapp show/update --image on ca-api and
+//   ca-worker, az containerapp job update --image/start/execution show on job-migrate, and
+//   `azd deploy keycloak admin` (finds the apps by tag in the resource group, reads the latest
+//   revision, lists the app secrets and PUTs the app back with the new image).
+// `azd provision` is never run by CI: it runs from the owner's account.
+//
+// deployIdentityRole = custom (default): three custom roles instead of Contributor on the group:
+//   - reader on the group: read apps/jobs/environment/registry, list resources (azd tag lookup),
+//     join the environment (linked check on every container app write);
+//   - updater on ca-api, ca-worker, ca-keycloak, ca-admin and job-migrate only: write + job start;
+//   - secrets on ca-keycloak and ca-admin only: listSecrets, which azd needs to PUT the app back.
+//   Plus Managed Identity Operator on id-podwozka-apps (the apps reference it; ARM checks
+//   `assign` on every write of an app with that identity).
+// What it no longer can: delete or create resources, touch ca-postgres, ca-redis, the storage
+// account (keys!), Log Analytics, identities or role assignments, read the secrets of ca-api,
+// ca-worker or the jobs (Stripe, FCM, storage connection string).
+// deployIdentityRole = contributor: the previous setup, as a fallback. Switching from contributor
+// to custom does NOT remove the old assignment (deployments are incremental): delete it by hand
+// (README, "Tożsamość deployu").
+var deployCustomRoles = deployIdentityRole == 'custom'
+// Custom role names are unique in the whole tenant: include the group and the subscription.
+var deployRoleScopeLabel = '${resourceGroup().name}, ${subscription().subscriptionId}'
+
+resource deployContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!deployCustomRoles) {
   name: guid(resourceGroup().id, deployIdentity.id, roles.contributor)
   properties: {
     principalId: deployIdentity.properties.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.contributor)
+  }
+}
+
+resource deployReaderRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (deployCustomRoles) {
+  name: guid(resourceGroup().id, 'podwozka-deploy-reader')
+  properties: {
+    roleName: 'Podwozka deploy reader (${deployRoleScopeLabel})'
+    description: 'GitHub deploy (deploy.yml): read container apps, jobs, environment and registry; list resources of the group; join the environment; read/write group deployments; poll Container Apps operation status.'
+    type: 'CustomRole'
+    assignableScopes: [resourceGroup().id]
+    permissions: [
+      {
+        actions: [
+          'Microsoft.Resources/subscriptions/resourceGroups/read'
+          'Microsoft.Resources/subscriptions/resourceGroups/resources/read'
+          'Microsoft.App/managedEnvironments/read'
+          'Microsoft.App/managedEnvironments/join/action'
+          'Microsoft.App/containerApps/read'
+          'Microsoft.App/containerApps/revisions/read'
+          'Microsoft.App/containerApps/revisions/replicas/read'
+          'Microsoft.App/jobs/read'
+          'Microsoft.App/jobs/executions/read'
+          'Microsoft.ContainerRegistry/registries/read'
+          'Microsoft.Resources/deployments/read'
+          'Microsoft.Resources/deployments/write'
+          'Microsoft.Resources/deployments/operationstatuses/read'
+          'Microsoft.App/locations/containerappOperationResults/read'
+          'Microsoft.App/locations/containerappOperationStatuses/read'
+          'Microsoft.App/locations/jobOperationResults/read'
+          'Microsoft.App/locations/jobOperationStatuses/read'
+        ]
+        notActions: []
+      }
+    ]
+  }
+}
+
+resource deployUpdaterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (deployCustomRoles) {
+  name: guid(resourceGroup().id, 'podwozka-deploy-updater')
+  properties: {
+    roleName: 'Podwozka deploy updater (${deployRoleScopeLabel})'
+    description: 'GitHub deploy (deploy.yml): update a container app or job (new image) and start a job execution. Assigned per app/job.'
+    type: 'CustomRole'
+    assignableScopes: [resourceGroup().id]
+    permissions: [
+      {
+        actions: [
+          'Microsoft.App/containerApps/write'
+          'Microsoft.App/jobs/write'
+          'Microsoft.App/jobs/start/action'
+        ]
+        notActions: []
+      }
+    ]
+  }
+}
+
+resource deploySecretsRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (deployCustomRoles) {
+  name: guid(resourceGroup().id, 'podwozka-deploy-secrets')
+  properties: {
+    roleName: 'Podwozka deploy app secrets (${deployRoleScopeLabel})'
+    description: 'azd deploy reads the app secrets to PUT the app back. Assigned only on the apps azd deploys (ca-keycloak, ca-admin).'
+    type: 'CustomRole'
+    assignableScopes: [resourceGroup().id]
+    permissions: [
+      {
+        actions: ['Microsoft.App/containerApps/listSecrets/action']
+        notActions: []
+      }
+    ]
+  }
+}
+
+resource deployReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(resourceGroup().id, deployIdentity.id, 'podwozka-deploy-reader')
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deployReaderRole.id
+  }
+}
+
+resource deployAppsIdentityOperator 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(appsIdentity.id, deployIdentity.id, roles.managedIdentityOperator)
+  scope: appsIdentity
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.managedIdentityOperator)
   }
 }
 
@@ -232,6 +359,61 @@ resource documentsContainer 'Microsoft.Storage/storageAccounts/blobServices/cont
   parent: blobService
   name: 'driver-documents'
   properties: { publicAccess: 'None' }
+}
+
+// Daily dumps of the PostGIS container (job-pg-backup below), container mode only: Flexible
+// Server has its own managed backups. Private; written only by the backup job's identity.
+resource backupsContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2024-01-01' = if (!postgresIsFlexible) {
+  parent: blobService
+  name: backupContainerName
+  properties: { publicAccess: 'None' }
+}
+
+// Retention: blobs under db-backups/daily/ are deleted after backupRetentionDays. The policy is
+// account-wide but the prefix filter limits it to the backups (driver documents are untouched).
+// Azure runs lifecycle policies about once a day, so a blob may live a day longer.
+resource storageLifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2024-01-01' = if (!postgresIsFlexible) {
+  parent: storage
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          enabled: true
+          name: 'delete-old-db-backups'
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+              prefixMatch: ['${backupContainerName}/daily/']
+            }
+            actions: {
+              baseBlob: { delete: { daysAfterModificationGreaterThan: backupRetentionDays } }
+            }
+          }
+        }
+      ]
+    }
+  }
+  dependsOn: [backupsContainer]
+}
+
+// Identity of the backup job only: may write blobs in db-backups and nothing else (no ACR pull:
+// the job uses public images). No storage keys or SAS tokens anywhere.
+resource backupIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (!postgresIsFlexible) {
+  name: 'id-podwozka-backup'
+  location: location
+  tags: tags
+}
+
+resource backupBlobWriter 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!postgresIsFlexible) {
+  name: guid(storage.id, backupContainerName, 'id-podwozka-backup', roles.storageBlobDataContributor)
+  scope: backupsContainer
+  properties: {
+    principalId: backupIdentity!.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageBlobDataContributor)
+  }
 }
 
 // Azure Files share with the PostgreSQL data directory (container mode only).
@@ -378,6 +560,84 @@ var postgresImage = postgresExists ? postgresImageLookup.outputs.image : placeho
 var keycloakImage = keycloakExists ? keycloakImageLookup.outputs.image : placeholderImage
 var adminImage = adminExists ? adminImageLookup.outputs.image : placeholderImage
 
+// Explicit health probes (ACA limits: initialDelaySeconds <= 60, failureThreshold <= 10).
+// Only for real images: the placeholder of the very first provision listens on port 80 and has
+// none of these paths, so it would never become ready. The worker has no HTTP port and ACA has
+// no exec probes: it runs without probes (a crashed Celery process exits and ACA restarts it).
+var apiProbes = apiExists
+  ? [
+      {
+        type: 'Startup'
+        httpGet: { path: '/health', port: 8000 }
+        initialDelaySeconds: 2
+        periodSeconds: 3
+        timeoutSeconds: 3
+        failureThreshold: 10
+      }
+      {
+        type: 'Readiness'
+        httpGet: { path: '/health', port: 8000 }
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3
+      }
+      {
+        type: 'Liveness'
+        httpGet: { path: '/health', port: 8000 }
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+      }
+    ]
+  : []
+// Keycloak 26 serves health on the management port 9000 (image built with --health-enabled),
+// never exposed through the ingress. /health/ready includes the database connection.
+var keycloakProbes = keycloakExists
+  ? [
+      {
+        type: 'Startup'
+        httpGet: { path: '/health/started', port: 9000 }
+        initialDelaySeconds: 30
+        periodSeconds: 20
+        timeoutSeconds: 5
+        failureThreshold: 10
+      }
+      {
+        type: 'Readiness'
+        httpGet: { path: '/health/ready', port: 9000 }
+        periodSeconds: 15
+        timeoutSeconds: 5
+        failureThreshold: 3
+      }
+      {
+        type: 'Liveness'
+        httpGet: { path: '/health/live', port: 9000 }
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+      }
+    ]
+  : []
+// nginx of the admin panel: /healthz (mobile/apps/admin_web/docker/nginx.conf).
+var adminProbes = adminExists
+  ? [
+      {
+        type: 'Readiness'
+        httpGet: { path: '/healthz', port: 8080 }
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3
+      }
+      {
+        type: 'Liveness'
+        httpGet: { path: '/healthz', port: 8080 }
+        periodSeconds: 30
+        timeoutSeconds: 3
+        failureThreshold: 3
+      }
+    ]
+  : []
+
 // Redis: a plain container reachable only inside the environment (internal TCP ingress).
 // Volatile data only (positions, pub/sub, Celery queue), so no persistence.
 resource redis 'Microsoft.App/containerApps@2025-07-01' = {
@@ -407,6 +667,17 @@ resource redis 'Microsoft.App/containerApps@2025-07-01' = {
 
 // PostgreSQL + PostGIS as a container (image built from infra/postgres/Dockerfile). Internal TCP
 // ingress only; data on the Azure Files share `pgdata`. Exactly one replica (no clustering).
+//
+// WARNING - do not change `template` below casually. Any change of properties.template (image,
+// env, resources, volumes, scale, probes) creates a NEW REVISION, and even in Single revision
+// mode Container Apps starts the new revision and keeps the old one running until the new one
+// is ready: for a while two PostgreSQL servers run on the same PGDATA on Azure Files (the
+// postmaster.pid lock does not protect across containers: both are PID 1) -> risk of data
+// corruption. ACA has no "stop old first" (Recreate) strategy, so Bicep cannot enforce it.
+// Procedure for such a change (backup first, stop the app, apply, start): README, "Zmiana
+// szablonu ca-postgres". A plain `azd provision` without changes here is safe: the template is
+// identical (the image is kept by the lookup above) and no revision is created.
+// `configuration` changes (secrets, ingress, revision mode) never create a revision.
 // The mount options make the files owned by uid/gid 999 (user postgres) with mode 0700, which
 // PostgreSQL requires for its data directory.
 resource postgresContainer 'Microsoft.App/containerApps@2025-07-01' = if (!postgresIsFlexible) {
@@ -417,6 +688,8 @@ resource postgresContainer 'Microsoft.App/containerApps@2025-07-01' = if (!postg
   properties: {
     environmentId: environment.id
     configuration: {
+      // Explicit (it is the default): one active revision; never 'Multiple' for the database.
+      activeRevisionsMode: 'Single'
       ingress: { external: false, transport: 'tcp', targetPort: 5432, exposedPort: 5432 }
       registries: registries
       secrets: [{ name: 'postgres-password', value: postgresAdminPassword }]
@@ -450,6 +723,15 @@ resource postgresContainer 'Microsoft.App/containerApps@2025-07-01' = if (!postg
   dependsOn: [appsAcrPull, environmentPgStorage]
 }
 
+// Keycloak behind an nginx sidecar `edge` (infra/keycloak/edge-nginx.conf): the public ingress
+// goes to edge:8081, which blocks the admin console and the master realm (/admin/,
+// /realms/master/) and passes everything else to Keycloak on localhost:8080. ACA ingress has no
+// path rules (ipSecurityRestrictions apply to the whole app), and KC_HOSTNAME_ADMIN does not block
+// the Admin API on the public hostname (Keycloak docs: "restrict on the reverse proxy level").
+// Administration: kcadm.sh through `az containerapp exec --container keycloak`, or temporarily
+// `az containerapp ingress update --target-port 8080` (break-glass; README). `azd deploy keycloak`
+// replaces the image of containers[0] only, so `keycloak` must stay the first container.
+var keycloakEdgePort = 8081
 resource keycloak 'Microsoft.App/containerApps@2025-07-01' = {
   name: keycloakName
   location: location
@@ -458,7 +740,7 @@ resource keycloak 'Microsoft.App/containerApps@2025-07-01' = {
   properties: {
     environmentId: environment.id
     configuration: {
-      ingress: { external: true, targetPort: 8080, transport: 'auto', allowInsecure: false }
+      ingress: { external: true, targetPort: keycloakEdgePort, transport: 'auto', allowInsecure: false }
       registries: registries
       secrets: [
         { name: 'db-password', value: postgresAdminPassword }
@@ -491,6 +773,36 @@ resource keycloak 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'DEMO_ADMIN_PASSWORD', secretRef: 'demo-admin' }
             { name: 'ADMIN_PANEL_URL', value: adminPanelUrl }
           ]
+          probes: keycloakProbes
+        }
+        {
+          name: 'edge'
+          image: 'docker.io/nginxinc/nginx-unprivileged:1.30.1-alpine'
+          // The config travels in an env var (a change = new revision) and is written to /tmp:
+          // the image runs as a non-root user, the root filesystem stays untouched.
+          command: [
+            'sh'
+            '-c'
+            'printf "%s" "$KEYCLOAK_EDGE_NGINX_CONF" > /tmp/nginx.conf && exec nginx -c /tmp/nginx.conf -g "daemon off;"'
+          ]
+          env: [{ name: 'KEYCLOAK_EDGE_NGINX_CONF', value: loadTextContent('../keycloak/edge-nginx.conf') }]
+          resources: { cpu: json('0.25'), memory: '0.5Gi' }
+          probes: [
+            {
+              type: 'Readiness'
+              httpGet: { path: '/edge-healthz', port: keycloakEdgePort }
+              periodSeconds: 10
+              timeoutSeconds: 3
+              failureThreshold: 3
+            }
+            {
+              type: 'Liveness'
+              tcpSocket: { port: keycloakEdgePort }
+              periodSeconds: 30
+              timeoutSeconds: 3
+              failureThreshold: 3
+            }
+          ]
         }
       ]
       // Sessions live in memory: exactly one replica, never scaled to zero.
@@ -520,6 +832,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
           image: apiImage
           resources: { cpu: json('0.5'), memory: '1Gi' }
           env: concat(backendEnv, stripeEnv)
+          probes: apiProbes
         }
       ]
       scale: {
@@ -560,7 +873,8 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             '--concurrency=2'
             '--schedule=/tmp/celerybeat-schedule'
           ]
-          resources: { cpu: json('0.25'), memory: '0.5Gi' }
+          // Worker (2 processes) + beat + firebase-admin: 0.5 GiB was tight (OOM risk).
+          resources: { cpu: json('0.5'), memory: '1Gi' }
           env: concat(backendEnv, stripeEnv, firebaseEnv)
           volumeMounts: firebaseVolumeMounts
         }
@@ -597,6 +911,7 @@ resource admin 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'API_BASE_URL', value: apiUrl }
             { name: 'OIDC_ISSUER', value: '${keycloakUrl}/realms/podwozka' }
           ]
+          probes: adminProbes
         }
       ]
       scale: { minReplicas: 0, maxReplicas: 1 }
@@ -639,6 +954,163 @@ resource migrationJob 'Microsoft.App/jobs@2025-07-01' = {
   dependsOn: [appsAcrPull, dbApp, postgresContainer]
 }
 
+// Daily logical backup of the PostGIS container (container mode only): pg_dump -Fc of both
+// databases (podwozka, keycloak) into the blob container db-backups, as
+// daily/<UTC timestamp>/<db>.dump. Two steps sharing an EmptyDir volume:
+//   1. init container `dump`: postgres image of the same major version as the server (18);
+//      a failed dump fails the execution before anything is uploaded;
+//   2. container `upload`: Azure CLI logs in as the job's managed identity (id-podwozka-backup,
+//      Storage Blob Data Contributor on db-backups only) and uploads; no keys, no SAS.
+//      --allow-no-subscriptions: the identity has no role on the subscription (only on the blob
+//      container), and without the flag `az login --identity` fails with "No access was
+//      configured for the managed identity".
+// The database password comes from the same parameter as DATABASE_URL of the API.
+// Run by hand: `az containerapp job start -g <rg> -n job-pg-backup` (README, "Kopie zapasowe bazy").
+var backupDumpScript = '''
+set -eu
+for db in podwozka keycloak; do
+  pg_dump --format=custom --no-password --dbname="$db" --file="/backup/$db.dump"
+  echo "dumped $db: $(wc -c < "/backup/$db.dump") bytes"
+done
+'''
+var backupUploadScript = '''
+set -eu
+az login --identity --client-id "$BACKUP_IDENTITY_CLIENT_ID" --allow-no-subscriptions --output none --only-show-errors
+stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
+for db in podwozka keycloak; do
+  az storage blob upload --auth-mode login --account-name "$BACKUP_STORAGE_ACCOUNT" \
+    --container-name "$BACKUP_CONTAINER" --name "daily/$stamp/$db.dump" \
+    --file "/backup/$db.dump" --no-progress --output none --only-show-errors
+done
+echo "uploaded to $BACKUP_CONTAINER/daily/$stamp/"
+'''
+
+resource backupJob 'Microsoft.App/jobs@2025-07-01' = if (!postgresIsFlexible) {
+  name: backupJobName
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: { '${backupIdentity.id}': {} }
+  }
+  properties: {
+    environmentId: environment.id
+    configuration: {
+      triggerType: 'Schedule'
+      scheduleTriggerConfig: { cronExpression: backupCron, parallelism: 1, replicaCompletionCount: 1 }
+      replicaTimeout: 1800
+      replicaRetryLimit: 1
+      secrets: [{ name: 'postgres-password', value: postgresAdminPassword }]
+    }
+    template: {
+      initContainers: [
+        {
+          name: 'dump'
+          image: 'docker.io/library/postgres:18.7-alpine'
+          command: ['sh', '-c', backupDumpScript]
+          env: [
+            { name: 'PGHOST', value: postgresName }
+            { name: 'PGPORT', value: '5432' }
+            { name: 'PGUSER', value: postgresAdmin }
+            { name: 'PGPASSWORD', secretRef: 'postgres-password' }
+            { name: 'PGCONNECT_TIMEOUT', value: '30' }
+          ]
+          resources: { cpu: json('0.25'), memory: '0.5Gi' }
+          volumeMounts: [{ volumeName: 'backup', mountPath: '/backup' }]
+        }
+      ]
+      containers: [
+        {
+          name: 'upload'
+          image: 'mcr.microsoft.com/azure-cli:2.94.0'
+          command: ['bash', '-c', backupUploadScript]
+          env: [
+            { name: 'BACKUP_IDENTITY_CLIENT_ID', value: backupIdentity!.properties.clientId }
+            { name: 'BACKUP_STORAGE_ACCOUNT', value: storage.name }
+            { name: 'BACKUP_CONTAINER', value: backupContainerName }
+          ]
+          resources: { cpu: json('0.5'), memory: '1Gi' }
+          volumeMounts: [{ volumeName: 'backup', mountPath: '/backup' }]
+        }
+      ]
+      volumes: [{ name: 'backup', storageType: 'EmptyDir' }]
+    }
+  }
+  dependsOn: [backupBlobWriter, postgresContainer]
+}
+
+// --- per-resource access of the GitHub deploy identity (deployIdentityRole = custom) ---
+
+resource deployUpdaterApi 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(api.id, deployIdentity.id, 'podwozka-deploy-updater')
+  scope: api
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deployUpdaterRole.id
+  }
+}
+
+resource deployUpdaterWorker 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(worker.id, deployIdentity.id, 'podwozka-deploy-updater')
+  scope: worker
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deployUpdaterRole.id
+  }
+}
+
+resource deployUpdaterKeycloak 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(keycloak.id, deployIdentity.id, 'podwozka-deploy-updater')
+  scope: keycloak
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deployUpdaterRole.id
+  }
+}
+
+resource deployUpdaterAdmin 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(admin.id, deployIdentity.id, 'podwozka-deploy-updater')
+  scope: admin
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deployUpdaterRole.id
+  }
+}
+
+resource deployUpdaterMigrationJob 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(migrationJob.id, deployIdentity.id, 'podwozka-deploy-updater')
+  scope: migrationJob
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deployUpdaterRole.id
+  }
+}
+
+resource deploySecretsKeycloak 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(keycloak.id, deployIdentity.id, 'podwozka-deploy-secrets')
+  scope: keycloak
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deploySecretsRole.id
+  }
+}
+
+resource deploySecretsAdmin 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployCustomRoles) {
+  name: guid(admin.id, deployIdentity.id, 'podwozka-deploy-secrets')
+  scope: admin
+  properties: {
+    principalId: deployIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: deploySecretsRole.id
+  }
+}
+
 output registryLoginServer string = registry.properties.loginServer
 output environmentName string = environment.name
 output apiUrl string = 'https://${api.properties.configuration.ingress.fqdn}'
@@ -647,3 +1119,5 @@ output adminPanelUrl string = adminPanelUrl
 output apiAppName string = api.name
 output migrationJobName string = migrationJob.name
 output deployIdentityClientId string = deployIdentity.properties.clientId
+output storageAccountName string = storage.name
+output backupJobName string = postgresIsFlexible ? '' : backupJobName
