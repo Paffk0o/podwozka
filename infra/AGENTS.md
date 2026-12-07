@@ -8,7 +8,7 @@ Przeczytaj najpierw `/AGENTS.md`. Twój obszar: `infra/`, `.github/`, `docker-co
 - Zawartość: role `passenger` (domyślna), `driver`, `admin`; klienci publiczni z PKCE `passenger-app`, `driver-app`, `admin-panel`; poufny `podwozka-backend` (konto serwisowe: manage/view/query-users); mapper audience `podwozka-api`.
 - **Tylko lokalnie** (usuń/podmień przy staging): klient `dev-cli` (password grant), użytkownicy testowi, sekret `dev-backend-secret`, SMTP `mailpit`. Na staging przygotuj osobny wariant realmu (np. skrypt, który wycina te elementy i wstawia sekrety z env) — nie commituj prawdziwych sekretów.
 - Entra ID — **nie realizowane** (decyzja właściciela 2026-12-03: logowanie przez Keycloak wystarcza). Opis możliwego rozszerzenia: Identity Provider `entra` (OIDC, tenant z Azure for Students), mapper grupa `Podwozka-Admins` → rola `admin`, dla klienta `admin-panel` browser flow z samym „Identity Provider Redirector” → `entra`. Szczegóły: `docs/zarys-projektu.md` §5.3.
-- Na Azure: obraz z `kc.sh build` (postgres, health), start `--optimized`, min. 1 replika, ~1,25 GB RAM.
+- Na Azure: obraz z `kc.sh build` (postgres, health), start `--optimized`, min. 1 replika, ~1,25 GB RAM. Ingress idzie przez sidecar `edge` (nginx, `infra/keycloak/edge-nginx.conf`), który blokuje publicznie `/admin` i `/realms/master`; administracja: `kcadm.sh` przez `az containerapp exec` albo break-glass (README, „Keycloak: konsola administracyjna”). Realm stagingu: bez samodzielnej rejestracji, weryfikacji e-maila i resetu hasła (brak SMTP).
 
 ## Lokalne środowisko
 
