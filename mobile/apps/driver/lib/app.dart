@@ -23,6 +23,9 @@ class DriverApp extends ConsumerWidget {
       localizationsDelegates: podwozkaLocalizationsDelegates,
       debugShowCheckedModeBanner: false,
       builder: (context, child) => PushNotificationListener(
+        deniedMessage:
+            'Powiadomienia są wyłączone — bez nich nie dostaniesz ofert zleceń, gdy aplikacja jest w tle. '
+            'Włącz je w ustawieniach telefonu.',
         onOpen: (message) => openDriverPush(ref, message),
         child: child!,
       ),

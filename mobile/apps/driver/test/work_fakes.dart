@@ -145,6 +145,7 @@ class FakeWorkRepository implements WorkRepository {
 }
 
 class FakeLocation implements LocationService {
+  final opened = <String>[];
   LocationAccess access = LocationAccess.granted;
   // Lives as long as the test.
   // ignore: close_sinks
@@ -166,7 +167,14 @@ class FakeLocation implements LocationService {
   }
 
   @override
-  Future<void> openSettings() async {}
+  Future<void> openSettings() async {
+    opened.add('app');
+  }
+
+  @override
+  Future<void> openLocationSettings() async {
+    opened.add('location');
+  }
 }
 
 class FakeNotificationPermission implements NotificationPermission {

@@ -237,6 +237,18 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                 if (order.error != null && order.error != paymentError) ...[
                   const SizedBox(height: Space.sm),
                   InlineMessage(order.error!, kind: InlineMessageKind.error),
+                  if (order.locationAccess case final access?
+                      when access.needsSettings && order.error == locationAccessMessage(access))
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => unawaited(
+                          openLocationAccessSettings(ref.read(locationServiceProvider), access),
+                        ),
+                        icon: const Icon(Icons.settings),
+                        label: const Text('Otwórz ustawienia'),
+                      ),
+                    ),
                 ],
                 const _Reservations(),
               ],

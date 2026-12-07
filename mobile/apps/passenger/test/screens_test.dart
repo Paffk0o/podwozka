@@ -26,6 +26,7 @@ Future<ProviderContainer> pumpHome(
   WidgetTester tester,
   FakePassengerRepository repo, {
   FakePaymentSheetService? sheet,
+  FakeLocationService? location,
 }) async {
   // Phone-sized screen (like the emulator), so the whole bottom panel is laid out.
   tester.view
@@ -42,7 +43,7 @@ Future<ProviderContainer> pumpHome(
     ProviderScope(
       overrides: [
         passengerRepositoryProvider.overrideWithValue(repo),
-        locationServiceProvider.overrideWithValue(FakeLocationService()),
+        locationServiceProvider.overrideWithValue(location ?? FakeLocationService()),
         podwozkaSocketProvider.overrideWithValue(socket),
         paymentSheetServiceProvider.overrideWithValue(sheet ?? FakePaymentSheetService()),
         mapTilesProvider.overrideWithValue(
@@ -69,6 +70,35 @@ Future<ProviderContainer> pumpHome(
 
 void main() {
   setUpAll(initPodwozkaFormatting);
+
+  for (final (access, opened) in [
+    (LocationAccess.deniedForever, 'app'),
+    (LocationAccess.serviceDisabled, 'location'),
+  ]) {
+    testWidgets('location $access: „Otwórz ustawienia” opens the right system screen', (
+      tester,
+    ) async {
+      final location = FakeLocationService()..access = access;
+      await pumpHome(tester, FakePassengerRepository(), location: location);
+
+      expect(find.text(locationAccessMessage(access)), findsOneWidget);
+      await tester.ensureVisible(find.text('Otwórz ustawienia'));
+      await tester.pump();
+      await tester.tap(find.text('Otwórz ustawienia'));
+      await tester.pump();
+      expect(location.opened, [opened]);
+    });
+  }
+
+  testWidgets('location simply denied: no settings shortcut (the user can be asked again)', (
+    tester,
+  ) async {
+    final location = FakeLocationService()..access = LocationAccess.denied;
+    await pumpHome(tester, FakePassengerRepository(), location: location);
+
+    expect(find.text(locationAccessMessage(LocationAccess.denied)), findsOneWidget);
+    expect(find.text('Otwórz ustawienia'), findsNothing);
+  });
 
   testWidgets('no ride: ordering with quote, cash selected, card/BLIK off without /config', (
     tester,

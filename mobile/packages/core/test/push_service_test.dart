@@ -11,6 +11,7 @@ class FakePushMessaging implements PushMessaging {
   FakePushMessaging({this.available = true, this.token = 'fcm-token-1'});
 
   final bool available;
+  bool permissionGranted = true;
   String? token;
   PushMessage? initial;
   int initializeCalls = 0;
@@ -35,7 +36,7 @@ class FakePushMessaging implements PushMessaging {
   @override
   Future<bool> requestPermission() async {
     permissionRequests++;
-    return true;
+    return permissionGranted;
   }
 
   @override
@@ -162,6 +163,73 @@ void main() {
     expect(messaging.deletedTokens, 1);
   });
 
+  test('a refused notification permission is exposed, token is still registered', () async {
+    messaging.permissionGranted = false;
+    expect(service.notificationsAllowed.value, isNull);
+    await service.start();
+    expect(service.notificationsAllowed.value, isFalse);
+    expect(api.calls, ['register fcm-token-1']);
+    await service.stop();
+    expect(service.notificationsAllowed.value, isNull);
+  });
+
+  test('stop() without a start (session expired while the app was closed) drops the FCM token '
+      'once, so the old account gets no pushes', () async {
+    await service.stop();
+    await service.stop();
+    expect(messaging.deletedTokens, 1);
+    expect(api.calls, isEmpty); // no token in memory, nothing to unregister over the API
+
+    // The next login (another user) gets a fresh token and registers it.
+    messaging.token = 'fcm-token-new';
+    await service.start();
+    expect(api.calls, ['register fcm-token-new']);
+  });
+
+  test(
+    'session expiry while running: the API call fails, the FCM token is still deleted',
+    () async {
+      await service.start();
+      api.failWith = const SessionExpiredException();
+      await service.stop();
+      expect(messaging.deletedTokens, 1);
+    },
+  );
+
+  group('PendingPushOpen', () {
+    final tokens = AuthTokens(accessToken: 'a', accessTokenExpiry: DateTime(2100));
+    const loading = AsyncLoading<AuthTokens?>();
+
+    test('signed in: opens at once', () {
+      final opened = <PushMessage>[];
+      PendingPushOpen().onMessage(offer, AsyncData(tokens), opened.add);
+      expect(opened, [offer]);
+    });
+
+    test('cold start: the target is kept until the session is restored', () {
+      final opened = <PushMessage>[];
+      final gate = PendingPushOpen();
+      gate.onMessage(offer, loading, opened.add);
+      expect(opened, isEmpty);
+      gate.onAuth(loading, opened.add); // still restoring
+      expect(opened, isEmpty);
+      gate.onAuth(AsyncData(tokens), opened.add);
+      expect(opened, [offer]);
+      gate.onAuth(AsyncData(tokens), opened.add); // only once
+      expect(opened, hasLength(1));
+    });
+
+    test('session restored as signed out: the remembered target is dropped', () {
+      final opened = <PushMessage>[];
+      final gate = PendingPushOpen();
+      gate.onMessage(offer, loading, opened.add);
+      gate.onAuth(const AsyncData<AuthTokens?>(null), opened.add);
+      gate.onAuth(AsyncData(tokens), opened.add);
+      expect(opened, isEmpty);
+      expect(gate.pending, isNull);
+    });
+  });
+
   test('opened notifications: the one that launched the app first, then taps', () async {
     messaging.initial = offer;
     final received = <PushMessage>[];
@@ -281,6 +349,82 @@ void main() {
       expect(container.read(authControllerProvider).value, isNull);
     });
 
+    testWidgets('refused permission: the app says what the user will miss', (tester) async {
+      messaging.permissionGranted = false;
+      await pumpListener(tester);
+      expect(find.textContaining('Powiadomienia są wyłączone'), findsOneWidget);
+    });
+
+    testWidgets('cold start from a push: opens after the session is restored', (tester) async {
+      final storage = _SlowStorage();
+      messaging.initial = offer;
+      openedInApp = [];
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(AppConfig.passenger()),
+          tokenStorageProvider.overrideWithValue(storage),
+          oidcClientProvider.overrideWithValue(_NoopOidc()),
+          pushMessagingProvider.overrideWithValue(messaging),
+          deviceTokenApiProvider.overrideWithValue(api),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: (context, child) =>
+                PushNotificationListener(onOpen: openedInApp.add, child: child!),
+            home: const Scaffold(body: Text('Ekran główny')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(openedInApp, isEmpty); // the session is still being restored
+      expect(messaging.deletedTokens, 0); // ...and the token is not dropped meanwhile
+
+      storage.release(AuthTokens(accessToken: 'a.b.c', accessTokenExpiry: DateTime(2100)));
+      await tester.pumpAndSettle();
+      expect(openedInApp, [offer]);
+    });
+
+    testWidgets('logout: the beforeLogout hook runs first and its failure does not block', (
+      tester,
+    ) async {
+      final order = <String>[];
+      final storage = InMemoryTokenStorage();
+      await storage.write(AuthTokens(accessToken: 'a.b.c', accessTokenExpiry: DateTime(2100)));
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(AppConfig.passenger()),
+          tokenStorageProvider.overrideWithValue(storage),
+          oidcClientProvider.overrideWithValue(_NoopOidc()),
+          pushMessagingProvider.overrideWithValue(messaging),
+          deviceTokenApiProvider.overrideWithValue(api),
+          beforeLogoutProvider.overrideWithValue(() async {
+            order.add('hook');
+            throw Exception('offline');
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: (context, child) => PushNotificationListener(onOpen: (_) {}, child: child!),
+            home: const Scaffold(body: Text('x')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await container.read(authControllerProvider.notifier).logout();
+      await tester.pumpAndSettle();
+      expect(order, ['hook']);
+      expect(container.read(authControllerProvider).value, isNull);
+      expect(api.calls.last, 'unregister fcm-token-1');
+    });
+
     testWidgets('signed out: no registration', (tester) async {
       await pumpListener(tester, signedIn: false);
       expect(api.calls, isEmpty);
@@ -297,4 +441,14 @@ class _NoopOidc implements OidcClient {
 
   @override
   Future<void> endSession(String? idToken) async {}
+}
+
+/// Token storage whose first read waits — the session is "being restored" meanwhile.
+class _SlowStorage extends InMemoryTokenStorage {
+  final _gate = Completer<AuthTokens?>();
+
+  void release(AuthTokens? tokens) => _gate.complete(tokens);
+
+  @override
+  Future<AuthTokens?> read() => _gate.future;
 }
