@@ -1,3 +1,6 @@
+@Tags(['widget'])
+library;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,35 +52,37 @@ Future<FakeMeController> _pump(WidgetTester tester, Me me) async {
 }
 
 void main() {
-  testWidgets('complete profile goes straight to the home screen', (tester) async {
-    await _pump(tester, _me(name: 'Anna Nowak', phone: '+48600100200'));
+  group('Profile gate: first-login form', () {
+    testWidgets('complete profile goes straight to the home screen', (tester) async {
+      await _pump(tester, _me(name: 'Anna Nowak', phone: '+48600100200'));
 
-    expect(find.text('EKRAN GŁÓWNY'), findsOneWidget);
-    expect(find.text('Uzupełnij profil'), findsNothing);
-  });
+      expect(find.text('EKRAN GŁÓWNY'), findsOneWidget);
+      expect(find.text('Uzupełnij profil'), findsNothing);
+    });
 
-  testWidgets('first login: form validates, saves E.164 phone and opens the app', (tester) async {
-    final fake = await _pump(tester, _me());
-    expect(find.text('Uzupełnij profil'), findsOneWidget);
+    testWidgets('first login: form validates, saves E.164 phone and opens the app', (tester) async {
+      final fake = await _pump(tester, _me());
+      expect(find.text('Uzupełnij profil'), findsOneWidget);
 
-    await tester.tap(find.text('Zapisz i przejdź dalej'));
-    await tester.pumpAndSettle();
-    expect(find.text('Podaj imię i nazwisko.'), findsOneWidget);
-    expect(find.text('Podaj numer telefonu.'), findsOneWidget);
-    expect(fake.saved, isEmpty);
+      await tester.tap(find.text('Zapisz i przejdź dalej'));
+      await tester.pumpAndSettle();
+      expect(find.text('Podaj imię i nazwisko.'), findsOneWidget);
+      expect(find.text('Podaj numer telefonu.'), findsOneWidget);
+      expect(fake.saved, isEmpty);
 
-    await tester.enterText(fieldLabelled('Imię i nazwisko'), ' Anna Nowak ');
-    await tester.enterText(fieldLabelled('Telefon'), '600 100 200');
-    await tester.tap(find.text('Zapisz i przejdź dalej'));
-    await tester.pumpAndSettle();
+      await tester.enterText(fieldLabelled('Imię i nazwisko'), ' Anna Nowak ');
+      await tester.enterText(fieldLabelled('Telefon'), '600 100 200');
+      await tester.tap(find.text('Zapisz i przejdź dalej'));
+      await tester.pumpAndSettle();
 
-    expect(fake.saved, [('Anna Nowak', '+48600100200')]);
-    expect(find.text('EKRAN GŁÓWNY'), findsOneWidget);
-  });
+      expect(fake.saved, [('Anna Nowak', '+48600100200')]);
+      expect(find.text('EKRAN GŁÓWNY'), findsOneWidget);
+    });
 
-  testWidgets('a stored Polish number is edited without the +48 prefix', (tester) async {
-    await _pump(tester, _me(phone: '+48600100200'));
+    testWidgets('a stored Polish number is edited without the +48 prefix', (tester) async {
+      await _pump(tester, _me(phone: '+48600100200'));
 
-    expect(find.text('600100200'), findsOneWidget);
+      expect(find.text('600100200'), findsOneWidget);
+    });
   });
 }

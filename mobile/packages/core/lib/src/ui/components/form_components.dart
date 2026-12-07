@@ -412,19 +412,32 @@ class PillSegmentedControl<T> extends StatelessWidget {
 }
 
 /// Bottom panel over a map (Figma „Bottom sheet”): top corners 28 px, 32×4 handle, shadow.
-/// [child] scrolls when taller than [maxHeightFactor] of the screen; [footer] stays pinned.
+/// [child] scrolls when taller than [maxHeightFactor] of [availableHeight] (the screen when
+/// null — prefer [MapWithSheet], which passes the real room left for the panel); [footer]
+/// stays pinned.
 class PodwozkaSheet extends StatelessWidget {
-  const PodwozkaSheet({required this.child, this.footer, this.maxHeightFactor = 0.7, super.key});
+  const PodwozkaSheet({
+    required this.child,
+    this.footer,
+    this.maxHeightFactor = 0.7,
+    this.availableHeight,
+    super.key,
+  });
 
   final Widget child;
   final Widget? footer;
   final double maxHeightFactor;
 
+  /// Height the panel may be a share of; the screen height when null.
+  final double? availableHeight;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * maxHeightFactor),
+      constraints: BoxConstraints(
+        maxHeight: (availableHeight ?? MediaQuery.sizeOf(context).height) * maxHeightFactor,
+      ),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: scheme.surfaceContainerLow,
@@ -471,6 +484,39 @@ class PodwozkaSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A map filling the screen with a [PodwozkaSheet] at the bottom. The panel's cap is a share of
+/// the room this widget gets (not of the whole screen), so the column never overflows when the
+/// body is smaller than the screen (keyboard open on a screen above, small phones).
+class MapWithSheet extends StatelessWidget {
+  const MapWithSheet({
+    required this.map,
+    required this.child,
+    this.footer,
+    this.maxHeightFactor = 0.8,
+    super.key,
+  });
+
+  final Widget map;
+  final Widget child;
+  final Widget? footer;
+  final double maxHeightFactor;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Column(
+      children: [
+        Expanded(child: map),
+        PodwozkaSheet(
+          maxHeightFactor: maxHeightFactor,
+          availableHeight: constraints.maxHeight,
+          footer: footer,
+          child: child,
+        ),
+      ],
+    ),
+  );
 }
 
 /// List row (search results, lists): leading icon, title, optional subtitle, min. 64 px,

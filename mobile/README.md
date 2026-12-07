@@ -140,3 +140,43 @@ Bez prawdziwych pluginów i sieci — mapy, lokalizacja, WebSocket, Keycloak i A
 | `packages/core` | klient WebSocket (auth, ping/pong, backoff 1–30 s, resubskrypcje, `token_expired`, wygasła sesja), parser zdarzeń, `driver.location`, formatowanie zł/czasu/odległości/dat, błędy API po polsku, telefon E.164, dekoder polyline, sesja OIDC | `ProfileGate` + formularz profilu, mapa (znaczniki, atrybucja, tap) |
 | `apps/passenger` | zamawianie (pozycja/pinezka/wyszukiwarka, wycena, nieaktualne odpowiedzi, rezerwacje 30 min–14 dni, wygasła wycena), wyszukiwarka (debounce, token sesji), etapy kursu, kontroler kursu (restart, WS → REST, reconnect, rezerwacja przejmuje ekran, anulowanie, ocena, płatność PaymentSheet), historia z paginacją | zamawianie z wyceną i wyborem metody wg `/config`, płatność kartą/BLIK (arkusz → oczekiwanie → `ride.payment`, ponowienie, `failed`, timeout), kurs po restarcie, anulowanie z powodem, szczegóły rezerwacji |
 | `apps/driver` | reguły wniosku, wysyłka dokumentu przez SAS bez tokenu API, etapy kursu i nawigacja, odliczanie oferty, `LocationPublisher` (throttling, heartbeat), kontroler pracy (online, oferta → kurs → gotówka → ocena, anulowanie przez pasażera, reconnect), giełda, okresy zarobków | wniosek, oferta i panel kursu, przełącznik online z wyjaśnieniem, giełda, zarobki, wybór ekranu (wniosek / praca / zawieszony) |
+
+## Testy: piramida
+
+Trzy poziomy, od najtańszego i najliczniejszego do najdroższego:
+
+| Poziom | Co to jest we Flutterze | Gdzie | Tag | Szybkość |
+|---|---|---|---|---|
+| **Jednostkowe** | czysta logika bez widgetów: formatery, walidacje, maszyny stanów, kontrolery na `ProviderContainer`, klient WebSocket, klient API (fake'i zamiast pluginów) | `test/` | `unit` | ułamki sekundy |
+| **Integracyjne (widgetowe)** | ekran + kontroler + fake repozytorium w `testWidgets` — kilka warstw naraz, ale bez urządzenia | `test/` | `widget` | sekundy |
+| **End-to-end** | cała aplikacja (router, logowanie, ekrany, WebSocket) na prawdziwym silniku Fluttera; poza aplikacją tylko fake'i (Keycloak, backend, GPS, Stripe, FCM) | `integration_test/` | — | kilkanaście sekund |
+
+Każdy plik w `test/` ma na górze `@Tags(['unit'])` albo `@Tags(['widget'])` (tagi opisane w `dart_test.yaml` każdego pakietu), a nazwy mają postać `group('<Funkcja>: …')` → `test('<kto/co> robi … gdy …')`, więc w raporcie od razu widać funkcję biznesową.
+
+```bash
+cd mobile/packages/core            # albo apps/passenger, apps/driver, apps/admin_web
+flutter test                       # wszystko (tak robi CI)
+flutter test --tags unit           # tylko jednostkowe
+flutter test --tags widget         # tylko ekrany
+flutter test --coverage            # pokrycie → coverage/lcov.info (nie commitujemy)
+```
+
+Liczba testów (jednostkowe + widgetowe): `core` 93 + 50, `passenger` 63 + 22, `driver` 47 + 18, `admin_web` 35 + 16. Pokrycie linii (`flutter test --coverage`): `core` 85 %, `passenger` 75 %, `driver` 78 %, `admin_web` 99 %.
+
+### End-to-end (`apps/passenger`, `apps/driver`)
+
+Scenariusze są w `integration_test/ride_flow_test.dart` (pakiet `integration_test` z SDK Fluttera). Backend, Keycloak i Stripe są podstawione tymi samymi fake'ami co w testach widgetów (`ProviderScope(overrides: …)`), więc nie trzeba Dockera ani sieci.
+
+- pasażer: logowanie → wybór celu → wycena → zamówienie gotówką → „Szukamy kierowcy…” → kierowca przyjmuje, jedzie, kończy kurs; drugi scenariusz: anulowanie kursu z powodem,
+- kierowca: logowanie → przejście online (okno z wyjaśnieniem) → oferta → przyjęcie → „Jadę po pasażera” → „Jestem na miejscu” → start → koniec → potwierdzenie gotówki; drugi scenariusz: odrzucenie oferty.
+
+```bash
+cd mobile/apps/passenger           # albo apps/driver
+flutter devices                    # np. emulator-5556 (Pixel_API_36_B)
+flutter test integration_test/ride_flow_test.dart -d emulator-5556
+
+# bez urządzenia: te same scenariusze na hoście (flutter_tester)
+flutter test tool/e2e_host_test.dart
+```
+
+`flutter test integration_test/…` zawsze wymaga urządzenia (emulator, telefon). `tool/e2e_host_test.dart` to cienki plik opakowujący, który uruchamia te same scenariusze bez urządzenia — dobry do szybkiej kontroli. Zwykłe `flutter test` (CI) uruchamia wyłącznie `test/`, więc `integration_test/` i `tool/` nie wpływają na CI.

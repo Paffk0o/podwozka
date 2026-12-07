@@ -45,24 +45,18 @@ class RideScreen extends ConsumerWidget {
               )
             : null,
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: PodwozkaMap(
-              pins: [
-                if (stage != PassengerStage.inProgress) MapPin(pickup, MapPinKind.pickup),
-                MapPin(destination, MapPinKind.destination),
-                if (driverLocation != null) MapPin(driverLocation, MapPinKind.driver),
-              ],
-              route: route.isNotEmpty ? route : [pickup, destination],
-              padding: const EdgeInsets.all(56),
-              attributionAlignment: Alignment.topRight,
-            ),
-          ),
-          PodwozkaSheet(
-            child: stage.isFinished ? _Finished(tracked: tracked) : _InProgress(tracked: tracked),
-          ),
-        ],
+      body: MapWithSheet(
+        map: PodwozkaMap(
+          pins: [
+            if (stage != PassengerStage.inProgress) MapPin(pickup, MapPinKind.pickup),
+            MapPin(destination, MapPinKind.destination),
+            if (driverLocation != null) MapPin(driverLocation, MapPinKind.driver),
+          ],
+          route: route.isNotEmpty ? route : [pickup, destination],
+          padding: const EdgeInsets.all(56),
+          attributionAlignment: Alignment.topRight,
+        ),
+        child: stage.isFinished ? _Finished(tracked: tracked) : _InProgress(tracked: tracked),
       ),
     );
   }

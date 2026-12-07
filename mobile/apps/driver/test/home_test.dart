@@ -1,3 +1,6 @@
+@Tags(['widget'])
+library;
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,7 +13,7 @@ import 'package:podwozka_driver/features/work/data/location_publisher.dart';
 import 'package:podwozka_driver/features/work/data/work_repository.dart';
 import 'package:podwozka_driver/home_screen.dart';
 
-import 'onboarding_test.dart' show FakeOnboardingRepository, profile;
+import 'onboarding_fakes.dart' show FakeOnboardingRepository, profile;
 import 'work_fakes.dart' hide profile;
 
 /// Unsigned token with the given realm roles (the app only reads claims for UI decisions).
@@ -73,35 +76,37 @@ Future<void> pumpHome(
 }
 
 void main() {
-  setUpAll(initPodwozkaFormatting);
+  group('Driver home: access by application status', () {
+    setUpAll(initPodwozkaFormatting);
 
-  testWidgets('approved driver with the driver role → work mode with tabs', (tester) async {
-    await pumpHome(tester, roles: ['passenger', 'driver'], status: DriverStatus.approved);
+    testWidgets('approved driver with the driver role → work mode with tabs', (tester) async {
+      await pumpHome(tester, roles: ['passenger', 'driver'], status: DriverStatus.approved);
 
-    expect(find.text('Jesteś offline'), findsOneWidget);
-    expect(find.text('Giełda'), findsOneWidget);
-    expect(find.text('Zarobki'), findsOneWidget);
-  });
+      expect(find.text('Jesteś offline'), findsOneWidget);
+      expect(find.text('Giełda'), findsOneWidget);
+      expect(find.text('Zarobki'), findsOneWidget);
+    });
 
-  testWidgets('approved in the API, token without the role yet → still the application', (
-    tester,
-  ) async {
-    await pumpHome(tester, roles: ['passenger'], status: DriverStatus.approved);
+    testWidgets('approved in the API, token without the role yet → still the application', (
+      tester,
+    ) async {
+      await pumpHome(tester, roles: ['passenger'], status: DriverStatus.approved);
 
-    expect(find.text('Wniosek kierowcy'), findsOneWidget);
-    // The Figma typography is larger — the button can be below the fold of the list.
-    await tester.scrollUntilVisible(
-      find.text('Sprawdź status'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Sprawdź status'), findsOneWidget);
-  });
+      expect(find.text('Wniosek kierowcy'), findsOneWidget);
+      // The Figma typography is larger — the button can be below the fold of the list.
+      await tester.scrollUntilVisible(
+        find.text('Sprawdź status'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Sprawdź status'), findsOneWidget);
+    });
 
-  testWidgets('suspended driver cannot work even with the role in an old token', (tester) async {
-    await pumpHome(tester, roles: ['driver'], status: DriverStatus.suspended);
+    testWidgets('suspended driver cannot work even with the role in an old token', (tester) async {
+      await pumpHome(tester, roles: ['driver'], status: DriverStatus.suspended);
 
-    expect(find.text('Konto zawieszone'), findsOneWidget);
-    expect(find.text('Jesteś offline'), findsNothing);
+      expect(find.text('Konto zawieszone'), findsOneWidget);
+      expect(find.text('Jesteś offline'), findsNothing);
+    });
   });
 }

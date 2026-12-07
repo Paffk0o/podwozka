@@ -73,32 +73,26 @@ class _Work extends ConsumerWidget {
       if (shown != null) MapPin(shown.destination.toLatLng(), MapPinKind.destination),
     ];
     final route = shown == null ? const <LatLng>[] : decodePolyline(shown.routePolyline);
-    return Column(
-      children: [
-        Expanded(
-          child: PodwozkaMap(
-            center: me?.toLatLng(),
-            pins: pins,
-            route: shown == null
-                ? const []
-                : route.isNotEmpty
-                ? route
-                : [shown.pickup.toLatLng(), shown.destination.toLatLng()],
-            padding: const EdgeInsets.all(56),
-            attributionAlignment: Alignment.topRight,
-          ),
-        ),
-        PodwozkaSheet(
-          child: AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            child: switch (state) {
-              WorkState(offer: final o?) => OfferCard(offer: o, busy: state.busy),
-              WorkState(ride: final r?) => RidePanel(ride: r, busy: state.busy),
-              _ => _IdlePanel(state: state),
-            },
-          ),
-        ),
-      ],
+    return MapWithSheet(
+      map: PodwozkaMap(
+        center: me?.toLatLng(),
+        pins: pins,
+        route: shown == null
+            ? const []
+            : route.isNotEmpty
+            ? route
+            : [shown.pickup.toLatLng(), shown.destination.toLatLng()],
+        padding: const EdgeInsets.all(56),
+        attributionAlignment: Alignment.topRight,
+      ),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        child: switch (state) {
+          WorkState(offer: final o?) => OfferCard(offer: o, busy: state.busy),
+          WorkState(ride: final r?) => RidePanel(ride: r, busy: state.busy),
+          _ => _IdlePanel(state: state),
+        },
+      ),
     );
   }
 }

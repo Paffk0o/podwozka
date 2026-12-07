@@ -1,3 +1,6 @@
+@Tags(['unit'])
+library;
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,94 +24,96 @@ class _Subject extends Notifier<String?> {
 final _subjectProvider = NotifierProvider<_Subject, String?>(_Subject.new);
 
 void main() {
-  late FakeWorkRepository repo;
-  late SocketHarness ws;
-  late ProviderContainer container;
+  group('Driver work: stale answers and account switch', () {
+    late FakeWorkRepository repo;
+    late SocketHarness ws;
+    late ProviderContainer container;
 
-  WorkState state() => container.read(workProvider).requireValue;
-  WorkController controller() => container.read(workProvider.notifier);
+    WorkState state() => container.read(workProvider).requireValue;
+    WorkController controller() => container.read(workProvider.notifier);
 
-  Future<void> start() async {
-    container.listen(workProvider, (_, _) {});
-    await container.read(workProvider.future);
-  }
+    Future<void> start() async {
+      container.listen(workProvider, (_, _) {});
+      await container.read(workProvider.future);
+    }
 
-  setUp(() async {
-    repo = FakeWorkRepository();
-    ws = SocketHarness()..socket.start();
-    await ws.connect();
-    container = ProviderContainer(
-      overrides: [
-        workRepositoryProvider.overrideWithValue(repo),
-        locationServiceProvider.overrideWithValue(FakeLocation()),
-        notificationPermissionProvider.overrideWithValue(FakeNotificationPermission()),
-        podwozkaSocketProvider.overrideWithValue(ws.socket),
-        sessionSubjectProvider.overrideWith((ref) => ref.watch(_subjectProvider)),
-      ],
-    );
-  });
+    setUp(() async {
+      repo = FakeWorkRepository();
+      ws = SocketHarness()..socket.start();
+      await ws.connect();
+      container = ProviderContainer(
+        overrides: [
+          workRepositoryProvider.overrideWithValue(repo),
+          locationServiceProvider.overrideWithValue(FakeLocation()),
+          notificationPermissionProvider.overrideWithValue(FakeNotificationPermission()),
+          podwozkaSocketProvider.overrideWithValue(ws.socket),
+          sessionSubjectProvider.overrideWith((ref) => ref.watch(_subjectProvider)),
+        ],
+      );
+    });
 
-  tearDown(() async {
-    container.dispose();
-    await ws.socket.dispose();
-  });
+    tearDown(() async {
+      container.dispose();
+      await ws.socket.dispose();
+    });
 
-  test('an older REST answer does not overwrite a newer one (M2)', () async {
-    repo
-      ..online = true
-      ..offer = anOffer();
-    await start();
-    final stale = repo.snapshot(); // still with the offer
-    final answers = <Completer<DriverCurrentState>>[];
-    repo.onCurrent = () {
-      final answer = Completer<DriverCurrentState>();
-      answers.add(answer);
-      return answer.future;
-    };
+    test('an older REST answer does not overwrite a newer one ', () async {
+      repo
+        ..online = true
+        ..offer = anOffer();
+      await start();
+      final stale = repo.snapshot(); // still with the offer
+      final answers = <Completer<DriverCurrentState>>[];
+      repo.onCurrent = () {
+        final answer = Completer<DriverCurrentState>();
+        answers.add(answer);
+        return answer.future;
+      };
 
-    final first = controller().refresh();
-    final second = controller().refresh();
-    repo
-      ..offer = null
-      ..active = aRide();
-    answers[1].complete(repo.snapshot()); // accepted: the ride is active
-    await second;
-    answers[0].complete(stale);
-    await first;
+      final first = controller().refresh();
+      final second = controller().refresh();
+      repo
+        ..offer = null
+        ..active = aRide();
+      answers[1].complete(repo.snapshot()); // accepted: the ride is active
+      await second;
+      answers[0].complete(stale);
+      await first;
 
-    expect(state().offer, isNull);
-    expect(state().ride!.status, RideStatus.accepted);
-    expect(state().finishedRide, isNull);
-  });
+      expect(state().offer, isNull);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().finishedRide, isNull);
+    });
 
-  test('the next account does not see the previous one\'s finished ride (M1)', () async {
-    repo
-      ..online = true
-      ..active = aRide(status: RideStatus.inProgress);
-    await start();
-    await controller().advance(); // complete → kept on screen for cash and rating
-    expect(state().finishedRide, isNotNull);
+    test('the next account does not see the previous one\'s finished ride ', () async {
+      repo
+        ..online = true
+        ..active = aRide(status: RideStatus.inProgress);
+      await start();
+      await controller().advance(); // complete → kept on screen for cash and rating
+      expect(state().finishedRide, isNotNull);
 
-    repo
-      ..online = false
-      ..active = null;
-    container.read(_subjectProvider.notifier).signIn('driver-b');
-    await container.read(workProvider.future);
+      repo
+        ..online = false
+        ..active = null;
+      container.read(_subjectProvider.notifier).signIn('driver-b');
+      await container.read(workProvider.future);
 
-    expect(state().finishedRide, isNull);
-    expect(state().ride, isNull);
-  });
+      expect(state().finishedRide, isNull);
+      expect(state().ride, isNull);
+    });
 
-  test('a reload for the same account keeps the finished ride', () async {
-    repo
-      ..online = true
-      ..active = aRide(status: RideStatus.inProgress);
-    await start();
-    await controller().advance();
+    test('a reload for the same account keeps the finished ride', () async {
+      repo
+        ..online = true
+        ..active = aRide(status: RideStatus.inProgress);
+      await start();
+      await controller().advance();
 
-    container.invalidate(workProvider);
-    await container.read(workProvider.future);
+      container.invalidate(workProvider);
+      await container.read(workProvider.future);
 
-    expect(state().finishedRide, isNotNull);
+      expect(state().finishedRide, isNotNull);
+    });
   });
 }
