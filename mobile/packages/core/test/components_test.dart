@@ -372,6 +372,42 @@ void main() {
       });
     });
 
+    group('MapWithSheet', () {
+      Widget tallSheet() => MapWithSheet(
+        map: const ColoredBox(color: Colors.green, child: Text('MAPA')),
+        footer: const Text('STOPKA'),
+        maxHeightFactor: 0.72,
+        child: Column(children: [for (var i = 0; i < 40; i++) Text('Wiersz $i')]),
+      );
+
+      testWidgets('keeps map and sheet inside a phone screen without overflow', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(411, 914));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await _pump(tester, tallSheet());
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('MAPA'), findsOneWidget);
+        expect(find.text('STOPKA'), findsOneWidget);
+        final sheet = tester.getSize(find.byType(PodwozkaSheet)).height;
+        expect(sheet, lessThanOrEqualTo(914 * 0.72 + 0.01));
+        expect(tester.getSize(find.byType(ColoredBox).first).height, greaterThan(0));
+      });
+
+      testWidgets('limits the sheet by the space left when a keyboard shrinks the body', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(360, 690));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        // Body shrunk to 330 dp, like a 360 dp keyboard under the route.
+        await _pump(tester, SizedBox(height: 330, child: tallSheet()));
+
+        expect(tester.takeException(), isNull, reason: 'no RenderFlex overflow');
+        final sheet = tester.getSize(find.byType(PodwozkaSheet)).height;
+        expect(sheet, lessThanOrEqualTo(330 * 0.72 + 0.01));
+        expect(find.text('STOPKA'), findsOneWidget);
+      });
+    });
+
     testWidgets('PodwozkaListItem shows title, subtitle, accent and handles taps', (tester) async {
       var taps = 0;
       await _pump(
