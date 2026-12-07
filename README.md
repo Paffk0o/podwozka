@@ -224,17 +224,18 @@ API skaluje się do zera, więc pierwsze żądanie po przerwie trwa kilkanaście
 
 | Usługa | Zasób | Uwagi |
 |---|---|---|
-| API (`ca-api`) | Container App, obraz z `backend/Dockerfile` | ingress HTTPS (+ WebSocket `/ws`), min. replik `API_MIN_REPLICAS` (domyślnie 0) |
-| Worker + beat (`ca-worker`) | Container App, ten sam obraz | `celery … worker -B`, dokładnie 1 replika (beat nie może się dublować), bez ingressu |
-| Keycloak (`ca-keycloak`) | Container App, obraz z `infra/keycloak/Dockerfile` | `kc.sh build` (postgres, health) + `start --optimized --import-realm`, 1 replika, 0,5 vCPU / 1 GiB |
+| API (`ca-api`) | Container App, obraz z `backend/Dockerfile` | ingress HTTPS (+ WebSocket `/ws`), min. replik `API_MIN_REPLICAS` (domyślnie 0), sondy startup/readiness/liveness na `GET /health` |
+| Worker + beat (`ca-worker`) | Container App, ten sam obraz | `celery … worker -B`, dokładnie 1 replika (beat nie może się dublować), bez ingressu, 0,5 vCPU / 1 GiB, bez sond (brak portu HTTP, a ACA nie ma sond `exec`) |
+| Keycloak (`ca-keycloak`) | Container App, obraz z `infra/keycloak/Dockerfile` + sidecar `edge` (nginx) | `kc.sh build` (postgres, health) + `start --optimized --import-realm`, 1 replika, Keycloak 0,5 vCPU / 1 GiB + `edge` 0,25 vCPU / 0,5 GiB; ingress → `edge:8081`, który blokuje `/admin` i `/realms/master` (sekcja „Keycloak: konsola administracyjna”); sondy na porcie zarządzania 9000 (`/health/started`, `/health/ready`, `/health/live`) |
 | Redis (`ca-redis`) | Container App `redis:8.10.3-alpine` | wewnętrzny ingress TCP 6379 (tylko w środowisku), hasło, bez persystencji |
-| Panel admina (`ca-admin`) | Container App, obraz z `mobile/apps/admin_web/Dockerfile` (nginx bez roota, port 8080) | ingress HTTPS, 0–1 replik (skaluje do zera), 0,25 vCPU / 0,5 GiB; adres `https://ca-admin.<domena środowiska>` wyliczany w Bicepie (`ADMIN_PANEL_URL`) i podawany do Keycloaka, CORS API i CORS Blob Storage (GET dokumentów) |
+| Panel admina (`ca-admin`) | Container App, obraz z `mobile/apps/admin_web/Dockerfile` (nginx bez roota, port 8080) | ingress HTTPS, 0–1 replik (skaluje do zera), 0,25 vCPU / 0,5 GiB, sondy na `/healthz`; adres `https://ca-admin.<domena środowiska>` wyliczany w Bicepie (`ADMIN_PANEL_URL`) i podawany do Keycloaka, CORS API i CORS Blob Storage (GET dokumentów) |
 | Migracje + seed (`job-migrate`) | Container Apps Job (manual) | uruchamiany przez hook `postdeploy` usługi `worker` (wdrażanej jako ostatnia); błąd joba = błąd deployu |
+| Kopie bazy (`job-pg-backup`) | Container Apps Job (harmonogram `0 3 * * *` UTC) | `pg_dump -Fc` baz `podwozka` i `keycloak` do kontenera Blob `db-backups` (`daily/<znacznik UTC>/<baza>.dump`), retencja 14 dni (lifecycle policy), upload tożsamością `id-podwozka-backup` bez kluczy; sekcja „Kopie zapasowe bazy” |
 | Baza (`ca-postgres`) | Container App, obraz z `infra/postgres/Dockerfile` (`postgis/postgis:18-3.6`) | wewnętrzny ingress TCP 5432, 1 replika, 0,5 vCPU / 1 GiB, bazy `podwozka` i `keycloak`, dane na udziale Azure Files `pgdata` (16 GiB), bez TLS (ruch tylko wewnątrz środowiska). Szczegóły i plan przejścia na Flexible Server: sekcja „Baza danych na stagingu” poniżej |
 | Dokumenty kierowców | Storage Account Standard_LRS, kontener `driver-documents` | prywatny, linki SAS z backendu |
 | Obrazy | Container Registry Basic | pull przez tożsamość `id-podwozka-apps` (AcrPull) |
 | Logi | Log Analytics | retencja 30 dni, limit 0,2 GB/dzień |
-| CI/CD | tożsamość `id-podwozka-github` | federated credential dla `main` (subject w formacie niezmiennym GitHuba: `repo:Paffk0o@<id>/podwozka@<id>:ref:refs/heads/main`), Contributor na RG + AcrPush |
+| CI/CD | tożsamość `id-podwozka-github` | federated credential dla `main` (subject w formacie niezmiennym GitHuba: `repo:Paffk0o@<id>/podwozka@<id>:ref:refs/heads/main`), wąskie role niestandardowe + AcrPush (sekcja „Tożsamość deployu”; awaryjnie Contributor na RG: `DEPLOY_IDENTITY_ROLE=contributor`) |
 
 ### Pierwszy deploy
 
@@ -278,7 +279,29 @@ gh variable set AZURE_LOCATION --body "$(azd env get-value AZURE_LOCATION)"
 gh variable set AZURE_CONTAINER_REGISTRY_ENDPOINT --body "$(azd env get-value AZURE_CONTAINER_REGISTRY_ENDPOINT)"
 ```
 
-Zmiany w `infra/azure` (Bicep) workflow nie wdraża — po merge uruchom lokalnie `azd provision` (albo `azd up`).
+Zmiany w `infra/azure` (Bicep) workflow nie wdraża — po merge uruchom lokalnie `azd provision` (albo `azd up`). Sondy (probes) dostają tylko aplikacje, które mają już prawdziwy obraz (`SERVICE_<NAZWA>_RESOURCE_EXISTS=true`): przy pierwszym `azd up` od zera obraz zastępczy (port 80) nie przeszedłby sond, więc pojawią się one przy następnym `azd provision`.
+
+### Tożsamość deployu (GitHub OIDC)
+
+`id-podwozka-github` nie ma już roli Contributor na grupie zasobów (mogła czytać wszystkie sekrety i klucze storage oraz usuwać zasoby). Domyślnie (`DEPLOY_IDENTITY_ROLE=custom`) Bicep tworzy trzy role niestandardowe (zakres przypisania: tylko ta grupa) dokładnie pod [`deploy.yml`](.github/workflows/deploy.yml):
+
+| Rola | Gdzie przypisana | Akcje |
+|---|---|---|
+| `Podwozka deploy reader (…)` | grupa `rg-podwozka-<env>` | odczyt grupy i listy jej zasobów (azd szuka aplikacji po tagu), `containerApps` / `revisions` / `replicas` read, `jobs` + `executions` read, `managedEnvironments` read + `join/action`, `registries` read, `deployments` read/write + `operationstatuses` read (wdrożenia w grupie), statusy operacji Container Apps (`locations/containerappOperationResults`, `containerappOperationStatuses`, `jobOperationResults`, `jobOperationStatuses` read) |
+| `Podwozka deploy updater (…)` | `ca-api`, `ca-worker`, `ca-keycloak`, `ca-admin`, `job-migrate` | `containerApps/write`, `jobs/write`, `jobs/start/action` |
+| `Podwozka deploy app secrets (…)` | `ca-keycloak`, `ca-admin` | `containerApps/listSecrets/action` (`azd deploy` odczytuje sekrety, żeby odesłać całą aplikację) |
+
+Do tego role wbudowane: AcrPush na rejestrze (jak dotąd) i Managed Identity Operator na `id-podwozka-apps` (ARM sprawdza `assign` przy każdym zapisie aplikacji z tą tożsamością). Tożsamość deployu **nie może** już: tworzyć ani usuwać zasobów, zmieniać `ca-postgres` i `ca-redis`, czytać kluczy konta storage ani sekretów `ca-api` / `ca-worker` / jobów (Stripe, FCM, connection string storage), zmieniać tożsamości ani przypisań ról. Nadal może czytać sekrety `ca-keycloak` (w tym hasło bazy) — tego wymaga `azd deploy keycloak`; zawęzi to dopiero przejście deployu Keycloaka na `az containerapp update --image` (jak backend). `azd provision` i tak uruchamia właściciel ze swojego konta.
+
+Na istniejącym stagingu `azd provision` tworzy role i przypisania, ale **nie usuwa** starego przypisania Contributor (wdrożenia Bicepa są przyrostowe). Test deployu przy wciąż przypisanym Contributorze niczego nie sprawdzi (uprawnienia się sumują), dlatego kolejność: usuń Contributor, uruchom deploy (Actions → Deploy staging → Run workflow), w razie błędu wróć (niżej):
+
+```bash
+principal=$(az identity show -g rg-podwozka-staging -n id-podwozka-github --query principalId -o tsv)
+az role assignment list --assignee "$principal" --all -o table        # Contributor + nowe role
+az role assignment delete --assignee "$principal" --role Contributor --scope "$(az group show -n rg-podwozka-staging --query id -o tsv)"
+```
+
+Gdy deploy z nowymi rolami nie przechodzi (`AuthorizationFailed` z nazwą akcji w logu), szybki powrót: `azd env set DEPLOY_IDENTITY_ROLE contributor && azd provision` (przypisuje Contributor ponownie), a brakującą akcję dopisz do roli w `infra/azure/resources.bicep`. Role niestandardowe są obiektami tenanta: `azd down` usuwa przypisania razem z grupą, ale nie definicje ról (lista: `az role definition list --custom-role-only true --query "[?starts_with(roleName, 'Podwozka')].roleName"`, usunięcie: `az role definition delete --name "<nazwa>"`).
 
 ### Stripe na stagingu
 
@@ -320,7 +343,50 @@ azd deploy admin           # buduje obraz (kontekst mobile/) i wdraża go
 KEYCLOAK_URL="$(azd env get-value KEYCLOAK_URL)" ADMIN_PANEL_URL="$(azd env get-value ADMIN_PANEL_URL)" KEYCLOAK_ADMIN_PASSWORD="$(azd env config get infra.parameters.keycloakAdminPassword)" python infra/keycloak/sync_admin_panel_client.py
 ```
 
+Na stagingu publiczny adres Keycloaka nie obsługuje realmu `master` ani `/admin` (sidecar `edge`), więc skrypt uruchamiaj w oknie „break-glass” (sekcja „Keycloak: konsola administracyjna” niżej), z tym samym `KEYCLOAK_URL`; bez tego kończy się błędem `HTTP 404` z podpowiedzią.
+
 Skrypt trzeba uruchomić ponownie tylko wtedy, gdy zmieni się adres panelu (nowe środowisko ACA) albo realm zostanie zaimportowany od nowa z innym `ADMIN_PANEL_URL`. Nie jest hookiem `postdeploy`, bo wymagałby hasła admina realmu `master` w GitHub Actions — adres panelu jest stały, więc wystarcza jedno uruchomienie z laptopa. Na nowym środowisku (`azd up` od zera) nie jest potrzebny: realm importuje się już z właściwym `ADMIN_PANEL_URL`.
+
+### Keycloak: konsola administracyjna
+
+Konsola admina i realm `master` nie są dostępne publicznie. Ingress ACA nie filtruje ścieżek (`ipSecurityRestrictions` działa na całą aplikację, więc zablokowałby też logowanie użytkowników), a `KC_HOSTNAME_ADMIN` w Keycloaku 26 zmienia tylko adresy konsoli i według dokumentacji nie blokuje Admin API pod adresem publicznym („restrict … on the reverse proxy level”). Dlatego w `ca-keycloak` działa sidecar `edge` (nginx, [`infra/keycloak/edge-nginx.conf`](infra/keycloak/edge-nginx.conf)) i to na niego (port 8081) kieruje ingress:
+
+| Ścieżka | Publicznie | Kto używa |
+|---|---|---|
+| `/realms/podwozka/…`, `/resources/…`, `/.well-known/…` | tak | logowanie PKCE aplikacji i panelu, JWKS backendu, `demo_flow.py` |
+| `/admin/realms/podwozka/…` | tak (wymaga tokenu realmu `podwozka`) | konto serwisowe backendu (`podwozka-backend`: nadanie roli `driver`) |
+| `/admin/…` (konsola, Admin API innych realmów) | nie (404) | — |
+| `/realms/master/…` (logowanie admina, token `admin-cli`) | nie (404) | — |
+| `/health/…`, `/metrics` | nie (tylko port zarządzania 9000, sondy ACA) | — |
+
+nginx dopasowuje znormalizowaną ścieżkę, więc warianty typu `/realms/%6Daster/` czy `/realms/podwozka/../master/` też są blokowane (sprawdzone lokalnie w Dockerze).
+
+**Administracja bez otwierania konsoli** — `kcadm.sh` w kontenerze Keycloaka, z pominięciem `edge` (`localhost:8080`); hasło admina jest w zmiennej kontenera:
+
+```bash
+az containerapp exec -g rg-podwozka-staging -n ca-keycloak --container keycloak   # otwiera powłokę w kontenerze
+# w kontenerze:
+K=/opt/keycloak/bin/kcadm.sh; C="--config /tmp/kcadm.config"
+$K config credentials $C --server http://localhost:8080 --realm master --user admin --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+$K get realms/podwozka $C --fields registrationAllowed,verifyEmail,resetPasswordAllowed,bruteForceProtected
+```
+
+**Break-glass (konsola w przeglądarce, `sync_admin_panel_client.py`)** — na chwilę skieruj ingress prosto na Keycloak i zaraz przywróć. Zmiana ingressu nie tworzy nowej rewizji (Keycloak się nie restartuje), a `azd provision` i tak ustawia z powrotem port 8081.
+
+```bash
+az containerapp ingress update -g rg-podwozka-staging -n ca-keycloak --target-port 8080   # otwarte
+# ... konsola: $(azd env get-value KEYCLOAK_URL)/admin/  albo  python infra/keycloak/sync_admin_panel_client.py ...
+az containerapp ingress update -g rg-podwozka-staging -n ca-keycloak --target-port 8081   # zamknięte
+```
+
+**Ochrona przed zgadywaniem haseł i ustawienia realmu.** Realm `podwozka` ma `bruteForceProtected` z pliku realmu (10 prób, blokada czasowa). Realm `master` nie jest importowany z repo (tworzy go Keycloak przy pierwszym starcie), więc ustaw go raz ręcznie. Tak samo ustawienia realmu `podwozka` zmienione w generatorze po pierwszym imporcie (import działa tylko przy pierwszym starcie): bez SMTP na stagingu samodzielna rejestracja, weryfikacja e-maila i reset hasła nie mogą działać, więc są wyłączone — konta to konta demo albo zakładane przez admina. W powłoce kontenera (jak wyżej, po `config credentials`):
+
+```bash
+$K update realms/master $C -s bruteForceProtected=true -s failureFactor=5 -s permanentLockout=false
+$K update realms/podwozka $C -s registrationAllowed=false -s verifyEmail=false -s resetPasswordAllowed=false
+```
+
+(Jeśli hasło admina `master` zmieniono w konsoli, podaj je zamiast `$KC_BOOTSTRAP_ADMIN_PASSWORD`.)
 
 ### Pobranie APK (aplikacje na staging)
 
@@ -346,7 +412,7 @@ Lokalnie bez keystore'a `flutter build apk --release` działa jak dotąd (podpis
 
 `azd down --purge` usuwa grupę `rg-podwozka-staging` ze wszystkim w środku (łącznie z tożsamościami); `--purge` od razu czyści też miękko usunięte zasoby. Usuwanie i tworzenie zasobów to operacje na koncie Azure właściciela — wykonuj je świadomie.
 
-Szacunek miesięczny (ceny PAYG, przy minimalnym ruchu): Container Apps (Postgres, Keycloak, worker, Redis stale włączone; API skaluje do zera) ≈ 25–40 USD, ACR Basic ≈ 5 USD, Azure Files 16 GiB + Log Analytics/Storage ≈ 1–2 USD — **razem ok. 35–50 USD/mies.** (w trybie `flexible`: Postgres B1ms + 32 GB ≈ 16 USD, reszta bez zmian). Gdy staging nie jest potrzebny:
+Szacunek miesięczny (ceny PAYG, przy minimalnym ruchu): Container Apps (Postgres, Keycloak + sidecar `edge`, worker 0,5 vCPU / 1 GiB, Redis stale włączone; API skaluje do zera; job kopii kilka minut dziennie) ≈ 30–45 USD, ACR Basic ≈ 5 USD, Azure Files 16 GiB + Log Analytics/Storage (z kopiami bazy, 14 dni) ≈ 1–3 USD — **razem ok. 40–55 USD/mies.** (w trybie `flexible`: Postgres B1ms + 32 GB ≈ 16 USD, reszta bez zmian). Gdy staging nie jest potrzebny:
 
 ```bash
 az containerapp update -g rg-podwozka-staging -n ca-keycloak --min-replicas 0   # tak samo ca-worker, ca-redis
@@ -360,7 +426,7 @@ albo po prostu `azd down --purge` i później `azd up` od zera (pusta baza i św
 
 Docelowo (zarys, §3.7) baza to Azure Database for PostgreSQL Flexible Server. Subskrypcja **Azure for Students** nie dostaje jednak Burstable B1ms w żadnym dopuszczonym regionie: `SkuNotAvailable` we francecentral (strefy 1, 2, 3), switzerlandnorth, swedencentral i denmarkeast, a w germanywestcentral tworzenie PG Flexible jest zablokowane. Dlatego domyślny tryb (`POSTGRES_MODE=container`) uruchamia **PostgreSQL 18 + PostGIS 3.6 jako kontener w Azure Container Apps** (`ca-postgres`, ten sam obraz co w `docker-compose.yml`, plus init bazy `keycloak`). Dane leżą na udziale Azure Files `pgdata` (konto storage ze stagingu), zamontowanym z `uid=999,gid=999` i prawami 0700, których wymaga Postgres.
 
-Konsekwencje: **brak zarządzanych kopii zapasowych i automatycznych aktualizacji** (kopię robisz ręcznie, np. `pg_dump`, patrz niżej), jedna replika bez HA, wydajność ograniczona przez SMB (Azure Files) — wystarcza dla stagingu, nie dla produkcji. Zmiana hasła admina (`postgresAdminPassword`) nie zmienia hasła w istniejącej bazie (`POSTGRES_PASSWORD` działa tylko przy pierwszym starcie na pustym katalogu). `azd down --purge` kasuje też dane.
+Konsekwencje: **brak zarządzanych kopii zapasowych i automatycznych aktualizacji** — kopie robi codziennie job `job-pg-backup` (sekcja „Kopie zapasowe bazy” niżej), jedna replika bez HA, wydajność ograniczona przez SMB (Azure Files) — wystarcza dla stagingu, nie dla produkcji. Zmiana hasła admina (`postgresAdminPassword`) nie zmienia hasła w istniejącej bazie (`POSTGRES_PASSWORD` działa tylko przy pierwszym starcie na pustym katalogu). `azd down --purge` kasuje też dane.
 
 **Przejście na Flexible Server** (gdy subskrypcja to umożliwi):
 
@@ -382,11 +448,68 @@ az storage share delete --account-name <stpodwozka…> -n pgdata
 
 Migracje Alembica nie są potrzebne ponownie (schemat jest w zrzucie); po przełączeniu API, worker i Keycloak dostają nowe adresy bazy przy `azd provision`, a kolejny `azd deploy` uruchomi migrację jako no-op.
 
+### Kopie zapasowe bazy
+
+Job `job-pg-backup` (Container Apps Job, harmonogram `0 3 * * *` UTC, parametr `backupCron`) robi `pg_dump -Fc` baz `podwozka` i `keycloak` z `ca-postgres` i wgrywa je do prywatnego kontenera Blob `db-backups` na koncie storage stagingu jako `daily/<RRRR-MM-DDTHHMMSSZ>/<baza>.dump`. Dwa kroki na wspólnym wolumenie `EmptyDir`: init container `postgres:18.7-alpine` (`pg_dump` tej samej wersji głównej co serwer, PostgreSQL 18) i kontener `azure-cli`, który loguje się tożsamością zarządzaną `id-podwozka-backup` (Storage Blob Data Contributor **tylko** na kontenerze `db-backups`) — bez kluczy i SAS. Logowanie: `az login --identity --client-id … --allow-no-subscriptions` — tożsamość nie ma żadnej roli na subskrypcji, a bez tej flagi azure-cli kończy się błędem „No access was configured for the managed identity”. Hasło bazy: ten sam parametr `postgresAdminPassword` co w `DATABASE_URL` API. Retencja: lifecycle policy konta storage usuwa bloby z prefiksu `db-backups/daily/` po 14 dniach (`backupRetentionDays`; Azure wykonuje politykę raz na dobę, więc kopia może przeżyć dzień dłużej; dokumentów kierowców filtr nie obejmuje). Tylko w trybie `container` — Flexible Server ma własne kopie.
+
+```bash
+rg=rg-podwozka-staging; st=$(azd env get-value AZURE_STORAGE_ACCOUNT_NAME)
+# ręczne uruchomienie (np. przed zmianą szablonu bazy) i wynik
+az containerapp job start -g $rg -n job-pg-backup
+az containerapp job execution list -g $rg -n job-pg-backup --query "[].{name:name, status:properties.status, start:properties.startTime}" -o table
+# lista kopii (klucz konta az pobiera uprawnieniami właściciela)
+az storage blob list --account-name $st -c db-backups --prefix daily/ --auth-mode key --query "[].{name:name, size:properties.contentLength}" -o table
+```
+
+Logi wykonania: portal → `job-pg-backup` → Execution history, albo Log Analytics `ContainerAppConsoleLogs_CL` (kontenery `dump` i `upload`). Nieudany `pg_dump` kończy wykonanie błędem, zanim cokolwiek zostanie wgrane.
+
+**Odtworzenie.** Baza jest dostępna tylko wewnątrz środowiska, więc `pg_restore` uruchamiasz w kontenerze `ca-postgres`, a zrzut podajesz przez udział `pgdata` (w kontenerze `/var/lib/postgresql/data`):
+
+```bash
+rg=rg-podwozka-staging; st=$(azd env get-value AZURE_STORAGE_ACCOUNT_NAME); stamp=<RRRR-MM-DDTHHMMSSZ>
+# 1. pobierz zrzut i połóż go na udziale pgdata
+az storage blob download --account-name $st -c db-backups -n daily/$stamp/podwozka.dump -f podwozka.dump --auth-mode key
+az storage file upload --account-name $st --share-name pgdata --source podwozka.dump --path restore-podwozka.dump
+# 2. zatrzymaj zapisy do bazy: worker bez replik, API bez ingressu
+az containerapp update -g $rg -n ca-worker --min-replicas 0 --max-replicas 1
+az containerapp ingress disable -g $rg -n ca-api
+# 3. odtwórz w powłoce kontenera bazy: nowa, pusta baza i pg_restore (PostGIS odtwarza się ze zrzutu)
+az containerapp exec -g $rg -n ca-postgres
+#    dropdb --force -U podwozka podwozka && createdb -U podwozka podwozka
+#    pg_restore -U podwozka -d podwozka --no-owner --exit-on-error /var/lib/postgresql/data/restore-podwozka.dump
+#    rm /var/lib/postgresql/data/restore-podwozka.dump; exit
+# 4. przywróć ustawienia z Bicepa (repliki workera, ingress API) i sprawdź /health
+azd provision
+```
+
+Bazę `keycloak` odtwarza się tak samo (`keycloak.dump`, `dropdb … keycloak`), ale przy zatrzymanym Keycloaku (`az containerapp update -g $rg -n ca-keycloak --min-replicas 0 --max-replicas 1` w kroku 2; logowanie nie działa do kroku 4). Sekwencję `pg_dump` → `dropdb`/`createdb` → `pg_restore` na bazie z PostGIS sprawdzono lokalnie (`postgis/postgis:18-3.6`); na stagingu przećwicz ją, zanim będzie potrzebna.
+
+### Zmiana szablonu `ca-postgres`
+
+Każda zmiana `properties.template` bazy (obraz — także `azd deploy postgres` — zmienne, zasoby, wolumeny, skala, sondy) tworzy **nową rewizję**, a Container Apps nawet w trybie `Single` uruchamia nową rewizję i trzyma starą, dopóki nowa nie będzie gotowa. Przez tę chwilę dwa serwery PostgreSQL pracują na tym samym `PGDATA` na Azure Files (blokada `postmaster.pid` nie chroni między kontenerami — w obu PID = 1) → **ryzyko uszkodzenia danych**. ACA nie ma strategii „najpierw zatrzymaj starą” i nie da się jej wymusić w Bicepie; `ca-postgres` ma jawnie `activeRevisionsMode: 'Single'` i dokładnie 1 replikę (min = max = 1). Zwykłe `azd provision` bez zmian w bloku `postgresContainer` jest bezpieczne: szablon się nie zmienia (obraz zachowuje lookup), rewizja nie powstaje. Zmiany w `configuration` (sekrety, ingress, tryb rewizji) też nie tworzą rewizji.
+
+Zmiana szablonu bazy — zawsze tak:
+
+```bash
+rg=rg-podwozka-staging; id=$(az containerapp show -g $rg -n ca-postgres --query id -o tsv)
+az containerapp job start -g $rg -n job-pg-backup          # 1. świeża kopia; poczekaj na Succeeded (sekcja wyżej)
+az rest --method post --url "https://management.azure.com$id/stop?api-version=2025-07-01"   # 2. zatrzymaj bazę
+az containerapp show -g $rg -n ca-postgres --query properties.runningStatus -o tsv           #    -> Stopped
+az containerapp replica list -g $rg -n ca-postgres -o table                                   #    -> pusto
+azd provision        # albo: azd deploy postgres            # 3. zmiana szablonu (nowa rewizja)
+az rest --method post --url "https://management.azure.com$id/start?api-version=2025-07-01"  # 4. start
+az containerapp revision list -g $rg -n ca-postgres --query "[?properties.active].name" -o tsv  # 5. dokładnie jedna aktywna
+```
+
+W krokach 2–4 API, worker i Keycloak nie mają bazy (przestój kilka minut). Operacji `stop`/`start` (REST API Container Apps) nie ćwiczono jeszcze na tym stagingu — przy pierwszym użyciu sprawdzaj statusy jak wyżej; kopia z kroku 1 jest zabezpieczeniem.
+
 ### Gdy coś nie działa na stagingu
 
 - **Pierwsze żądanie wolne / timeout:** API i panel skalują się do zera — odczekaj ok. 15–30 s (zimny start) albo ustaw `API_MIN_REPLICAS=1` i `azd provision`.
 - **Webhook Stripe zwraca 400 lub płatność wisi w `pending`:** sprawdź sekret `whsec_…` (bez spacji, 38 znaków) i zrestartuj rewizje `ca-api` oraz `ca-worker` (komendy w „Stripe na stagingu”) — zmiana wartości sekretu ACA nie tworzy nowej rewizji.
-- **Panel admina: błąd logowania po zmianie adresu:** uruchom ponownie `sync_admin_panel_client.py` (sekcja „Panel admina na stagingu”).
+- **Panel admina: błąd logowania po zmianie adresu:** uruchom ponownie `sync_admin_panel_client.py` w oknie break-glass (sekcje „Panel admina na stagingu” i „Keycloak: konsola administracyjna”).
+- **Konsola Keycloaka albo `/realms/master` zwraca 404:** celowo (sidecar `edge`); administracja przez `kcadm.sh` w `az containerapp exec` albo break-glass.
+- **Deploy w Actions: `AuthorizationFailed`:** brakuje akcji w roli niestandardowej tożsamości deployu (sekcja „Tożsamość deployu”); awaryjnie `DEPLOY_IDENTITY_ROLE=contributor` + `azd provision`.
 - **Hasła kont demo:** `azd env config get infra.parameters.demo…Password`; katalog `.azure/` jest tylko lokalnie — nie usuwaj go.
 
 ## Powiadomienia push (FCM)

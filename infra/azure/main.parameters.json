@@ -15,6 +15,7 @@
     "stripeWebhookSecret": { "value": "${STRIPE_WEBHOOK_SECRET=}" },
     "firebaseCredentialsJsonBase64": { "value": "${FIREBASE_CREDENTIALS_JSON_BASE64=}" },
     "postgresExists": { "value": "${SERVICE_POSTGRES_RESOURCE_EXISTS=false}" },
-    "adminExists": { "value": "${SERVICE_ADMIN_RESOURCE_EXISTS=false}" }
+    "adminExists": { "value": "${SERVICE_ADMIN_RESOURCE_EXISTS=false}" },
+    "deployIdentityRole": { "value": "${DEPLOY_IDENTITY_ROLE=custom}" }
   }
 }

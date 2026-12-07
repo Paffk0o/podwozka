@@ -9,6 +9,10 @@ ADMIN_PANEL_URL never reaches the existing client. This script sets `redirectUri
 client stays untouched. Run it once after the first `azd provision` that creates `ca-admin`
 (the address is fixed afterwards) — README, "Panel admina".
 
+On staging the public Keycloak address does not serve the master realm or /admin (edge proxy,
+infra/keycloak/edge-nginx.conf): run the script inside the break-glass window, when the ingress
+points straight at Keycloak (README, "Keycloak: konsola administracyjna"). Same KEYCLOAK_URL.
+
 Environment:
     KEYCLOAK_URL             Keycloak base address (no /realms/...)
     KEYCLOAK_ADMIN_USER      master realm admin (default: admin)
@@ -115,6 +119,12 @@ def sync(
         {"Content-Type": "application/x-www-form-urlencoded"},
         form,
     )
+    if status == 404:
+        raise SyncError(
+            "the master realm is not reachable at KEYCLOAK_URL (HTTP 404): on staging the edge "
+            "proxy blocks /realms/master and /admin publicly. Open the break-glass window first "
+            "(README, 'Keycloak: konsola administracyjna') or use kcadm.sh via az containerapp exec"
+        )
     if status != 200 or not isinstance(token, dict) or "access_token" not in token:
         raise SyncError(f"admin login failed (HTTP {status}): check KEYCLOAK_ADMIN_* variables")
     auth = {"Authorization": f"Bearer {token['access_token']}"}
