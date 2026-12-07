@@ -31,10 +31,24 @@ class WorkPanelScreen extends ConsumerWidget {
 /// Runs a controller action and shows API errors as a Polish snackbar.
 Future<void> runAction(BuildContext context, Future<void> Function() action) async {
   final messenger = ScaffoldMessenger.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     await action();
   } on GoOnlineException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    final access = e.access;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(e.message),
+        action: access != null && access.needsSettings
+            ? SnackBarAction(
+                label: 'Otwórz ustawienia',
+                onPressed: () => unawaited(
+                  openLocationAccessSettings(container.read(locationServiceProvider), access),
+                ),
+              )
+            : null,
+      ),
+    );
   } on Object catch (e) {
     messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e))));
   }

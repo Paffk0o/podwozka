@@ -48,15 +48,18 @@ Oba wyniki commitujemy (to jednorazowa konfiguracja, potem zwykła praca).
    **iOS Simulator** widzi `localhost` komputera bez dodatkowych kroków.
 3. Uruchom:
    ```bash
-   cd apps/passenger && flutter run
-   cd apps/driver && flutter run
+   cd apps/passenger && flutter run --dart-define=ALLOW_INSECURE_HTTP=true
+   cd apps/driver && flutter run --dart-define=ALLOW_INSECURE_HTTP=true
    ```
+   Lokalny backend działa po `http://localhost`, a AppAuth (Android) domyślnie odrzuca http — dlatego lokalnie trzeba
+   jawnie dodać `--dart-define=ALLOW_INSECURE_HTTP=true` (bez tego logowanie kończy się błędem połączenia). Domyślnie
+   (też w buildach release/staging po https) jest `false`.
 4. Zaloguj się: `pasazer@podwozka.test` / `Test1234!` (kierowca: `kierowca@podwozka.test` — już zatwierdzony; wniosek kierowcy sprawdzisz na nowym koncie). Można też założyć konto — mail weryfikacyjny zobaczysz w Mailpit: http://localhost:8025.
 
 Inny backend (np. staging):
 
 ```bash
-flutter run --dart-define=API_BASE_URL=https://... --dart-define=OIDC_ISSUER=https://.../realms/podwozka --dart-define=ALLOW_INSECURE_HTTP=false
+flutter run --dart-define=API_BASE_URL=https://... --dart-define=OIDC_ISSUER=https://.../realms/podwozka
 ```
 
 ## Płatności kartą i BLIK (aplikacja pasażera)
@@ -65,7 +68,7 @@ Zależność **`flutter_stripe`** (14.x) — tylko w `apps/passenger`: pokazuje 
 
 - Dostępne metody czytamy z `GET /config` (`payment_methods`); bez nich (lub gdy `/config` nie odpowiada) zostaje gotówka. Klucz publiczny bierzemy z odpowiedzi `POST /rides` (`payment.publishable_key`, ten sam co w `/config`).
 - Przepływ: `POST /rides` → subskrypcja kursu na WebSocket → PaymentSheet → „Potwierdzamy płatność…” → `ride.payment` (`authorized` dla karty / `paid` dla BLIK) → zwykły ekran „Szukamy kierowcy…”. **Wynik PaymentSheet nie jest dowodem zapłaty** — aplikacja pokazuje tylko `payment_status` z API/WS (stan płatności ustala webhook Stripe).
-- Zamknięcie arkusza lub błąd Stripe → komunikat po polsku + „Spróbuj ponownie” (ten sam `client_secret`, kurs nadal `pending`) albo „Anuluj przejazd”. `failed` z serwera → to samo. Brak potwierdzenia w 15 min → serwer anuluje kurs (komunikat „nic nie pobraliśmy”). Po restarcie aplikacji `client_secret` nie jest znany (nie zapisujemy go) — ekran czeka na potwierdzenie z serwera i można tylko anulować.
+- Zamknięcie arkusza lub błąd Stripe → komunikat po polsku + „Spróbuj ponownie” (ten sam `client_secret`, kurs nadal `pending`) albo „Anuluj przejazd”. `failed` z serwera → to samo. Brak potwierdzenia w 15 min → serwer anuluje kurs (komunikat „nic nie pobraliśmy”). Po restarcie aplikacji `client_secret` nie jest znany (nie zapisujemy go) — ekran pokazuje „Nie można wznowić płatności po ponownym uruchomieniu aplikacji — anuluj zamówienie i zamów ponownie” i zostaje tylko „Anuluj przejazd”. Anulowanie po limicie 15 min rozpoznajemy po `cancel_reason` równym stałej `paymentNotConfirmedReason` (musi się zgadzać z `backend/app/modules/payments/service.py`; inne anulowania nie dostają komunikatu „nic nie pobraliśmy”).
 - PaymentSheet jest za interfejsem `PaymentSheetService` (`lib/features/payment/`), w testach fake.
 - Android wymaga dla `flutter_stripe`: `MainActivity` jako `FlutterFragmentActivity`, motywu `Theme.AppCompat.*` (także nocnego) i reguł ProGuard (`android/app/proguard-rules.pro`). Po zmianie zrób pełną przebudowę (nie hot reload). Język arkusza wybiera Stripe wg języka telefonu. Bez Apple Pay/Google Pay w MVP.
 - Aplikacja kierowcy: dla kursów kartą/BLIK pokazuje „opłacone w aplikacji” i nie ma kroku „Pobierz gotówkę”.
@@ -75,13 +78,15 @@ Zależność **`flutter_stripe`** (14.x) — tylko w `apps/passenger`: pokazuje 
 Zależności (w `packages/core`, bo obie aplikacje robią to samo): **`firebase_messaging` 16.7.1** (wersja z `AGENTS.md`; 17.x zmienia API i wymaga `firebase_core` 5) i **`firebase_core` 4.15.2** — najnowsze 4.x, którego wymaga `firebase_messaging` 16.7.1 (`^4.15.1`); obie stabilne, Dart `^3.12`, Flutter `>=3.44`, Android minSdk 23 (Flutter domyślnie 24). Plugin Gradle `com.google.gms.google-services` 4.6.0 (`settings.gradle.kts`), stosowany w `app/build.gradle.kts` **tylko gdy istnieje `android/app/google-services.json`** — bez pliku (CI Mobile, inni deweloperzy) aplikacja się buduje i działa bez push (`Firebase.initializeApp()` rzuca → log, brak rejestracji). `applicationId`: `pl.podwozka.passenger` / `pl.podwozka.driver` (pod tymi nazwami są zarejestrowane w Firebase; pakiet Kotlin `pl.podwozka.podwozka_*` bez zmian, schematy przekierowań OIDC te same). Skąd plik i jak na stagingu/CI: README w katalogu głównym, „Powiadomienia push (FCM)”.
 
 - `PushMessaging` (interfejs; `FirebasePushMessaging` nadpisywany w `main()`, domyślnie `DisabledPushMessaging` — testy i panel admina), `PushService` (rejestracja tokenu po zalogowaniu `PUT /me/device-tokens` + każdy `onTokenRefresh`, przy wylogowaniu `DELETE /me/device-tokens/{token}` z limitem 5 s i `deleteToken()` w FCM; po wygaśnięciu sesji tylko `deleteToken()`), `PushNotificationListener` w `MaterialApp.router(builder: …)`.
-- Zgoda na powiadomienia (Android 13+, `POST_NOTIFICATIONS`) — `requestPermission()` zaraz po zalogowaniu (kierowca potrzebuje jej do ofert, pasażer do „Kierowca w drodze/na miejscu”). Odmowa nie blokuje aplikacji — token i tak jest rejestrowany (zgodę można dać później w ustawieniach).
-- Na pierwszym planie Android nie pokazuje powiadomienia: SnackBar z „Pokaż” (stan i tak przychodzi z WebSocketu). Kliknięcie (także z zamkniętej aplikacji — `getInitialMessage`): pasażer → ekran główny z kursem (`ride.driver_assigned`, `ride.status`) albo szczegóły rezerwacji (`ride_id` bez `type`), odświeżenie kursu z REST; kierowca → zakładka „Praca” (`offer.new`, odświeżenie `GET /drivers/me/current`) albo „Giełda” (przypomnienie o rezerwacji).
+- Zgoda na powiadomienia (Android 13+, `POST_NOTIFICATIONS`) — `requestPermission()` zaraz po zalogowaniu (kierowca potrzebuje jej do ofert, pasażer do „Kierowca w drodze/na miejscu”). Odmowa nie blokuje aplikacji — token i tak jest rejestrowany (zgodę można dać później w ustawieniach), ale aplikacja pokazuje komunikat, co użytkownik straci (kierowca: oferty w tle). Po wygaśnięciu sesji (także gdy aplikacja była zamknięta) token FCM jest kasowany, więc poprzednie konto nie dostaje już pushy; kolejne logowanie rejestruje nowy token. Wylogowanie kierowcy online najpierw ustawia go offline (`beforeLogoutProvider`, błąd sieci nie blokuje wylogowania).
+- Na pierwszym planie Android nie pokazuje powiadomienia: SnackBar z „Pokaż” (stan i tak przychodzi z WebSocketu). Kliknięcie (także z zamkniętej aplikacji — `getInitialMessage`; cel jest pamiętany do końca przywracania sesji): pasażer → ekran główny z kursem (`ride.driver_assigned`, `ride.status`) albo szczegóły rezerwacji (`ride_id` bez `type`), odświeżenie kursu z REST; kierowca → zakładka „Praca” (`offer.new`, odświeżenie `GET /drivers/me/current`) albo „Giełda” (przypomnienie o rezerwacji).
 - Powiadomienia w tle wyświetla system z części `notification` wiadomości (bez własnego handlera w tle i bez `flutter_local_notifications`).
 
 ## Panel admina (`apps/admin_web`, Flutter Web)
 
 Ekrany (NavigationRail, Material 3): **Wnioski kierowców** (filtr statusu `pending`/`approved`/`rejected`/`suspended`, szczegóły z pojazdem i gminą, podgląd dokumentów przez `view-url`, zatwierdź / odrzuć z powodem / zawieś z potwierdzeniem), **Kursy** (wszystkie filtry `GET /admin/rides`: status, gmina, zakres dat zamówienia; paginacja; kwoty w zł, statusy kursu i płatności po polsku), **Gminy i cenniki** (tylko odczyt: gminy, aktywny cennik, wersje). Dostęp tylko dla roli `admin` — inny użytkownik widzi „Brak uprawnień” i przycisk wylogowania.
+
+**Jedna karta:** tokeny są w `sessionStorage` każdej karty, a Keycloak rotuje refresh token — drugi egzemplarz panelu (np. „Duplikuj kartę”) może wylogować pierwszy przy odświeżeniu sesji. Wygaśnięcie sesji kończy się spokojnie ekranem logowania (bez błędu); ekran logowania przypomina, żeby używać jednej karty. Powrót przyciskiem „wstecz” z Keycloaka (bfcache) odblokowuje przycisk logowania, a błąd z callbacku (`error=…`, nieaktualny `state`) jest pokazany na ekranie logowania.
 
 Uruchomienie lokalnie (stack z `docker compose up -d`, adres musi być `http://localhost:5173` — redirect klienta `admin-panel` i CORS API):
 
