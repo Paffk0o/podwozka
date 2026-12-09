@@ -48,6 +48,49 @@
         }
       }
     },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Załóż konto (bez logowania)",
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Konto z tym adresem e-mail już istnieje"
+          },
+          "422": {
+            "description": "Błędne dane lub hasło niespełniające polityki"
+          },
+          "429": {
+            "description": "Zbyt wiele prób rejestracji z jednego adresu IP"
+          },
+          "503": {
+            "description": "Rejestracja chwilowo niedostępna"
+          }
+        }
+      }
+    },
     "/me": {
       "get": {
         "tags": [
@@ -3648,6 +3691,62 @@
         },
         "type": "object",
         "title": "RegionUpdate"
+      },
+      "RegisterRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email",
+            "description": "Adres e-mail (login); zapisywany małymi literami"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password"
+          },
+          "first_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "First Name"
+          },
+          "last_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Last Name"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "title": "Phone",
+            "description": "Opcjonalny numer, np. +48 600 100 200"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "password",
+          "first_name",
+          "last_name"
+        ],
+        "title": "RegisterRequest"
+      },
+      "RegisterResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "title": "RegisterResponse"
       },
       "Ride": {
         "properties": {

@@ -9,6 +9,7 @@ export 'package:podwozka_api/src/auth/bearer_auth.dart';
 export 'package:podwozka_api/src/auth/oauth.dart';
 
 export 'package:podwozka_api/src/api/admin_api.dart';
+export 'package:podwozka_api/src/api/auth_api.dart';
 export 'package:podwozka_api/src/api/driver_api.dart';
 export 'package:podwozka_api/src/api/me_api.dart';
 export 'package:podwozka_api/src/api/payments_api.dart';
@@ -57,6 +58,8 @@ export 'package:podwozka_api/src/model/region.dart';
 export 'package:podwozka_api/src/model/region_create.dart';
 export 'package:podwozka_api/src/model/region_detail.dart';
 export 'package:podwozka_api/src/model/region_update.dart';
+export 'package:podwozka_api/src/model/register_request.dart';
+export 'package:podwozka_api/src/model/register_response.dart';
 export 'package:podwozka_api/src/model/ride.dart';
 export 'package:podwozka_api/src/model/ride_create.dart';
 export 'package:podwozka_api/src/model/ride_created.dart';

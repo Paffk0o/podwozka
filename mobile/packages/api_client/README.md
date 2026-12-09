@@ -78,6 +78,7 @@ Class | Method | HTTP request | Description
 [*AdminApi*](doc/AdminApi.md) | [**adminRejectDriver**](doc/AdminApi.md#adminrejectdriver) | **POST** /admin/drivers/{user_id}/reject | Odrzuć wniosek
 [*AdminApi*](doc/AdminApi.md) | [**adminSuspendDriver**](doc/AdminApi.md#adminsuspenddriver) | **POST** /admin/drivers/{user_id}/suspend | Zawieś kierowcę
 [*AdminApi*](doc/AdminApi.md) | [**adminUpdateRegion**](doc/AdminApi.md#adminupdateregion) | **PATCH** /admin/regions/{region_id} | Edytuj region
+[*AuthApi*](doc/AuthApi.md) | [**register**](doc/AuthApi.md#register) | **POST** /api/v1/auth/register | Załóż konto (bez logowania)
 [*DriverApi*](doc/DriverApi.md) | [**acceptOffer**](doc/DriverApi.md#acceptoffer) | **POST** /drivers/me/offers/{offer_id}/accept | Przyjmij ofertę kursu
 [*DriverApi*](doc/DriverApi.md) | [**cancelDriverRide**](doc/DriverApi.md#canceldriverride) | **POST** /drivers/me/rides/{ride_id}/cancel | Anuluj kurs (kierowca)
 [*DriverApi*](doc/DriverApi.md) | [**claimScheduledRide**](doc/DriverApi.md#claimscheduledride) | **POST** /drivers/me/scheduled-board/{ride_id}/claim | Weź rezerwację z giełdy
@@ -158,6 +159,8 @@ Class | Method | HTTP request | Description
  - [RegionCreate](doc/RegionCreate.md)
  - [RegionDetail](doc/RegionDetail.md)
  - [RegionUpdate](doc/RegionUpdate.md)
+ - [RegisterRequest](doc/RegisterRequest.md)
+ - [RegisterResponse](doc/RegisterResponse.md)
  - [Ride](doc/Ride.md)
  - [RideCreate](doc/RideCreate.md)
  - [RideCreated](doc/RideCreated.md)

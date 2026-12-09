@@ -14,8 +14,25 @@ class IdentityAdminError(Exception):
     pass
 
 
+class UserAlreadyExistsError(IdentityAdminError):
+    """Keycloak answered 409: the username/e-mail is taken."""
+
+
+class PasswordRejectedError(IdentityAdminError):
+    """Keycloak answered 400: the password violates the realm password policy."""
+
+
 class IdentityAdmin(Protocol):
     async def grant_realm_role(self, user_id: str, role: str) -> None: ...
+
+    async def create_user(
+        self,
+        email: str,
+        password: str,
+        first_name: str,
+        last_name: str,
+        phone: str | None = None,
+    ) -> str: ...
 
 
 class KeycloakAdmin:
@@ -46,6 +63,45 @@ class KeycloakAdmin:
             raise IdentityAdminError(f"service account login failed: {response.status_code}")
         token: str = response.json()["access_token"]
         return token
+
+    async def create_user(
+        self,
+        email: str,
+        password: str,
+        first_name: str,
+        last_name: str,
+        phone: str | None = None,
+    ) -> str:
+        """Creates an enabled user with a permanent password (e-mail marked as verified:
+        no verification e-mail, by design) and returns the new user id. Never logs or echoes the password."""
+        payload: dict[str, Any] = {
+            "username": email,
+            "email": email,
+            "firstName": first_name,
+            "lastName": last_name,
+            "enabled": True,
+            "emailVerified": True,
+            "credentials": [{"type": "password", "value": password, "temporary": False}],
+        }
+        if phone:
+            payload["attributes"] = {"phone": [phone]}
+        try:
+            async with httpx.AsyncClient(timeout=10, transport=self._transport) as client:
+                headers = {"Authorization": f"Bearer {await self._token(client)}"}
+                response = await client.post(
+                    f"{self._base}/admin/realms/{self._realm}/users", headers=headers, json=payload
+                )
+        except httpx.HTTPError as exc:
+            raise IdentityAdminError(type(exc).__name__) from exc
+        if response.status_code == 409:
+            raise UserAlreadyExistsError("user already exists")
+        if response.status_code == 400:
+            raise PasswordRejectedError("password policy violation")
+        location: str = response.headers.get("Location", "")
+        user_id: str = location.rstrip("/").rsplit("/", 1)[-1]
+        if response.status_code != 201 or not user_id:
+            raise IdentityAdminError(f"create user: HTTP {response.status_code}")
+        return user_id
 
     async def grant_realm_role(self, user_id: str, role: str) -> None:
         """Idempotent. The role representation is taken from the roles still available to

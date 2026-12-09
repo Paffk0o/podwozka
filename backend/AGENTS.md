@@ -32,6 +32,7 @@ app/
   core/        config, db (async SQLAlchemy), security (JWT/role), errors
   common/      wspólne schematy (GeoPoint, Place, Page, MoneyGrosze)
   modules/
+    auth/           rejestracja w aplikacji (publiczna, Keycloak Admin API) ✅
     users/          profil, tokeny push                       ✅ (SMS i usuwanie konta 🔜)
     regions/        gminy (PostGIS)                           ✅
     pricing/        cenniki, wyceny, RoutingProvider          ✅

@@ -50,6 +50,29 @@ class FakeIdentity:
     def __init__(self) -> None:
         self.granted: list[tuple[str, str]] = []
         self.fail = False
+        self.created: list[dict[str, str | None]] = []
+        self.create_error: Exception | None = None
+
+    async def create_user(
+        self,
+        email: str,
+        password: str,
+        first_name: str,
+        last_name: str,
+        phone: str | None = None,
+    ) -> str:
+        if self.create_error is not None:
+            raise self.create_error
+        self.created.append(
+            {
+                "email": email,
+                "password": password,
+                "first_name": first_name,
+                "last_name": last_name,
+                "phone": phone,
+            }
+        )
+        return f"kc-user-{len(self.created)}"
 
     async def grant_realm_role(self, user_id: str, role: str) -> None:
         if self.fail:
