@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, TimestampMixin
@@ -10,6 +10,14 @@ class User(TimestampMixin, Base):
     """Local profile of a Keycloak user. `id` is the Keycloak `sub` claim."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        Index(
+            "uq_users_phone_active",
+            "phone",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL AND phone IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     email: Mapped[str | None] = mapped_column(String(320))

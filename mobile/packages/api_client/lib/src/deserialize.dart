@@ -30,6 +30,8 @@ import 'package:podwozka_api/src/model/region.dart';
 import 'package:podwozka_api/src/model/region_create.dart';
 import 'package:podwozka_api/src/model/region_detail.dart';
 import 'package:podwozka_api/src/model/region_update.dart';
+import 'package:podwozka_api/src/model/register_request.dart';
+import 'package:podwozka_api/src/model/register_response.dart';
 import 'package:podwozka_api/src/model/ride.dart';
 import 'package:podwozka_api/src/model/ride_create.dart';
 import 'package:podwozka_api/src/model/ride_created.dart';
@@ -154,6 +156,12 @@ ReturnType deserialize<ReturnType, BaseType>(
       return RegionDetail.fromJson(value as Map<String, dynamic>) as ReturnType;
     case 'RegionUpdate':
       return RegionUpdate.fromJson(value as Map<String, dynamic>) as ReturnType;
+    case 'RegisterRequest':
+      return RegisterRequest.fromJson(value as Map<String, dynamic>)
+          as ReturnType;
+    case 'RegisterResponse':
+      return RegisterResponse.fromJson(value as Map<String, dynamic>)
+          as ReturnType;
     case 'Ride':
       return Ride.fromJson(value as Map<String, dynamic>) as ReturnType;
     case 'RideCreate':
