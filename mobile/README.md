@@ -29,11 +29,9 @@ Oba wyniki commitujemy (to jednorazowa konfiguracja, potem zwykła praca).
 ## Uruchomienie na emulatorze / telefonie
 
 1. Backend lokalnie: `docker compose up -d` w katalogu głównym.
-   **Emulator:** używaj obrazu **Android 16 (API 36)**, np. `Pixel_API_36` (Google Play, x86_64). Na podglądzie
-   Androida 17 (API 37) logowanie nie wraca do aplikacji (`AppAuth: No stored state` w logcat) — system otwiera
-   przekierowanie z Chrome'a w nowym zadaniu. Pierwszy build pobiera NDK; na Windows z nowym Android CLI:
+   **Emulator:** np. `Pixel_API_36` (Google Play, x86_64). Logowanie odbywa się w samej aplikacji (e-mail + hasło,
+   bez przeglądarki), więc kreator Chrome'a nie ma znaczenia. Pierwszy build pobiera NDK; na Windows z nowym Android CLI:
    `"%LOCALAPPDATA%\Android\sdk\cmdline-tools\latest\bin\android.exe" sdk install ndk/28.2.13676358`.
-   Na świeżym emulatorze najpierw otwórz raz Chrome i zamknij jego kreator powitalny — inaczej przerwie pierwsze logowanie.
 2. **Android** (emulator lub telefon po USB) — przekieruj porty, żeby `localhost` w telefonie trafiał do komputera:
    ```bash
    adb reverse tcp:8000 tcp:8000 && adb reverse tcp:8080 tcp:8080
@@ -51,10 +49,10 @@ Oba wyniki commitujemy (to jednorazowa konfiguracja, potem zwykła praca).
    cd apps/passenger && flutter run --dart-define=ALLOW_INSECURE_HTTP=true
    cd apps/driver && flutter run --dart-define=ALLOW_INSECURE_HTTP=true
    ```
-   Lokalny backend działa po `http://localhost`, a AppAuth (Android) domyślnie odrzuca http — dlatego lokalnie trzeba
-   jawnie dodać `--dart-define=ALLOW_INSECURE_HTTP=true` (bez tego logowanie kończy się błędem połączenia). Domyślnie
+   Lokalny backend działa po `http://localhost`, a logowanie w aplikacji (`PasswordOidcClient`, OAuth password grant do Keycloaka) domyślnie odrzuca http — dlatego
+   lokalnie trzeba jawnie dodać `--dart-define=ALLOW_INSECURE_HTTP=true` (bez tego logowanie kończy się błędem). Domyślnie
    (też w buildach release/staging po https) jest `false`.
-4. Zaloguj się: `pasazer@podwozka.test` / `Test1234!` (kierowca: `kierowca@podwozka.test` — już zatwierdzony; wniosek kierowcy sprawdzisz na nowym koncie). Można też założyć konto — mail weryfikacyjny zobaczysz w Mailpit: http://localhost:8025.
+4. Zaloguj się: `pasazer@podwozka.test` / `Test1234!` (kierowca: `kierowca@podwozka.test` — już zatwierdzony; wniosek kierowcy sprawdzisz na nowym koncie). Konto można też założyć w aplikacji (ekran „Załóż konto” → `POST /api/v1/auth/register`, bez weryfikacji e-mail).
 
 Inny backend (np. staging):
 
@@ -100,7 +98,7 @@ Konfiguracja: **runtime `config.json`** obok `index.html` (`{"apiBaseUrl": …, 
 
 ### Logowanie OIDC na web — `openid_client` 0.4.10
 
-`flutter_appauth` nie obsługuje web, więc panel ma własną implementację `OidcClient` z `packages/core` (`lib/auth/`): pełne przekierowanie do Keycloaka (Authorization Code + PKCE S256, klient publiczny `admin-panel`), powrót na `/` z `?code=…`, wymiana kodu, odświeżanie refresh tokenem (interceptor Dio z core), wylogowanie przez `end_session_endpoint` Keycloaka. `state` i `code_verifier` żyją w `sessionStorage` tylko na czas przekierowania; tokeny w `sessionStorage` (przeżywają odświeżenie strony, nie zamknięcie karty, nie są współdzielone między kartami).
+Mobilne aplikacje logują się w aplikacji (password grant), a panel w przeglądarce — przez przekierowanie, więc panel ma własną implementację `OidcClient` z `packages/core` (`lib/auth/`): pełne przekierowanie do Keycloaka (Authorization Code + PKCE S256, klient publiczny `admin-panel`), powrót na `/` z `?code=…`, wymiana kodu, odświeżanie refresh tokenem (interceptor Dio z core), wylogowanie przez `end_session_endpoint` Keycloaka. `state` i `code_verifier` żyją w `sessionStorage` tylko na czas przekierowania; tokeny w `sessionStorage` (przeżywają odświeżenie strony, nie zamknięcie karty, nie są współdzielone między kartami).
 
 Pakiet **[`openid_client`](https://pub.dev/packages/openid_client) 0.4.10+2** (BSD-3, wydawca appsup.be, platform:web, wasm-ready, Dart `>=3.0 <4.0`): czysty Dart (bez pluginu natywnego), discovery, generowanie URL z PKCE, wymiana kodu i odświeżanie z parsowaniem błędów OAuth (`invalid_grant` → wygasła sesja). Część przeglądarkowa (przekierowanie, `sessionStorage`, czyszczenie `?code` z paska adresu) jest nasza i stoi za interfejsem `BrowserEnvironment`, a protokół za `OidcProtocol` — testy działają na Dart VM z fake'ami, bez pluginów.
 

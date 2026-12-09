@@ -41,6 +41,7 @@ class AuthTokens {
   String? get subject => claims['sub'] as String?;
   String? get email => claims['email'] as String?;
   String? get name => claims['name'] as String?;
+  String? get phoneNumber => claims['phone_number'] as String?;
 
   /// Realm roles from `realm_access.roles` (passenger, driver, admin, ...).
   Set<String> get roles {

@@ -5,6 +5,7 @@ import 'api/api_dio.dart';
 import 'auth/auth_controller.dart';
 import 'auth/auth_service.dart';
 import 'auth/auth_tokens.dart';
+import 'auth/password_oidc_client.dart';
 import 'auth/token_storage.dart';
 import 'config/app_config.dart';
 
@@ -16,8 +17,10 @@ final appConfigProvider = Provider<AppConfig>(
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) => SecureTokenStorage());
 
+/// Mobile apps sign in inside the app (password grant); the admin panel overrides this
+/// with its browser-based `WebOidcClient`.
 final oidcClientProvider = Provider<OidcClient>(
-  (ref) => AppAuthOidcClient(ref.watch(appConfigProvider)),
+  (ref) => PasswordOidcClient(ref.watch(appConfigProvider)),
 );
 
 final authServiceProvider = Provider<AuthService>((ref) {

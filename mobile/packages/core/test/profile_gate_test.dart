@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
+import 'auth_service_test.dart' show fakeJwt;
+
 Me _me({String? name, String? phone}) => Me(
   id: 'u1',
   email: 'anna@podwozka.test',
@@ -51,6 +53,17 @@ Future<FakeMeController> _pump(WidgetTester tester, Me me) async {
   return fake;
 }
 
+/// Signed-in session whose token carries the name given at registration.
+class FakeSessionController extends AuthController {
+  FakeSessionController(this.claims);
+
+  final Map<String, Object?> claims;
+
+  @override
+  Future<AuthTokens?> build() async =>
+      AuthTokens(accessToken: fakeJwt(claims), accessTokenExpiry: DateTime.utc(2030));
+}
+
 void main() {
   group('Profile gate: first-login form', () {
     testWidgets('complete profile goes straight to the home screen', (tester) async {
@@ -83,6 +96,39 @@ void main() {
       await _pump(tester, _me(phone: '+48600100200'));
 
       expect(find.text('600100200'), findsOneWidget);
+    });
+  });
+
+  group('Profile gate: prefill from the registration data in the token', () {
+    Future<void> pumpWithToken(WidgetTester tester, Me me, Map<String, Object?> claims) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            meProvider.overrideWith(() => FakeMeController(me)),
+            authControllerProvider.overrideWith(() => FakeSessionController(claims)),
+          ],
+          child: const MaterialApp(home: ProfileGate(child: Text('EKRAN GŁÓWNY'))),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an empty profile starts with the name and phone from the token', (tester) async {
+      await pumpWithToken(tester, _me(), {'name': 'Anna Nowak', 'phone_number': '+48 600 100 200'});
+
+      expect(find.text('Uzupełnij profil'), findsOneWidget);
+      expect(find.text('Anna Nowak'), findsOneWidget);
+      expect(
+        tester.widget<TextFormField>(fieldLabelled('Telefon')).controller!.text,
+        contains('600 100 200'),
+      );
+    });
+
+    testWidgets('a name already in the profile wins over the token', (tester) async {
+      await pumpWithToken(tester, _me(name: 'Anna Kowalska'), {'name': 'Anna Nowak'});
+
+      expect(find.text('Anna Kowalska'), findsOneWidget);
+      expect(find.text('Anna Nowak'), findsNothing);
     });
   });
 }

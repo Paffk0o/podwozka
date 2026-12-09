@@ -61,7 +61,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(workTabProvider), WorkTabs.work);
       // Signed out: the router guard keeps the login screen.
-      expect(find.text('Zaloguj się lub załóż konto'), findsOneWidget);
+      expect(find.text('Zaloguj się'), findsOneWidget);
     });
   });
 }

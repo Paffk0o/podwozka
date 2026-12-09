@@ -37,6 +37,16 @@ class AuthController extends AsyncNotifier<AuthTokens?> {
     }
   }
 
+  /// In-app login. Unlike [login] it does not switch the state to loading (the router would
+  /// swap the login form for the splash and the typed text would be lost): the caller shows
+  /// its own progress and gets the typed [LoginException] on failure.
+  Future<void> loginWithPassword({required String email, required String password}) async {
+    final tokens = await ref
+        .read(authServiceProvider)
+        .loginWithPassword(username: email, password: password);
+    state = AsyncData(tokens);
+  }
+
   /// Runs [beforeLogoutProvider] and unregisters the push token first — both API calls still
   /// need the access token. Neither can block the logout (bounded in time, errors ignored).
   Future<void> logout() async {

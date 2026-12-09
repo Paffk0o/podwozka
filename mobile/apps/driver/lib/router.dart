@@ -11,9 +11,15 @@ abstract final class Routes {
 final routerProvider = Provider<GoRouter>(
   (ref) => createAuthRouter(
     ref,
-    login: const LoginScreen(
+    login: const CredentialsLoginScreen(
       title: 'Podwózka Kierowca',
       subtitle: 'Woź sąsiadów i zarabiaj w swojej gminie.',
+      registerLabel: 'Nie masz konta? Załóż konto kierowcy',
+    ),
+    register: const RegisterScreen(
+      title: 'Załóż konto kierowcy',
+      subtitle: 'Załóż konto, a potem uzupełnij dane pojazdu i zacznij woźić sąsiadów.',
+      submitLabel: 'Załóż konto kierowcy',
     ),
     homePath: Routes.home,
     routes: [

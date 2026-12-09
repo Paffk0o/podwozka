@@ -25,11 +25,15 @@ class PodwozkaTextField extends StatefulWidget {
     this.suffixIcon,
     this.inputFormatters,
     this.enabled = true,
+    this.obscureText = false,
     super.key,
   });
 
   final String label;
   final bool enabled;
+
+  /// Hides the text (passwords).
+  final bool obscureText;
   final TextEditingController? controller;
   final String? hint;
   final String? prefixText;
@@ -84,6 +88,7 @@ class _PodwozkaTextFieldState extends State<PodwozkaTextField> {
           controller: widget.controller,
           focusNode: _focus,
           enabled: widget.enabled,
+          obscureText: widget.obscureText,
           autofocus: widget.autofocus,
           keyboardType: widget.keyboardType,
           textCapitalization: widget.textCapitalization,
@@ -108,6 +113,21 @@ class _PodwozkaTextFieldState extends State<PodwozkaTextField> {
       ],
     );
   }
+}
+
+/// Eye icon for a password field: toggles between hidden and visible text.
+class PasswordVisibilityButton extends StatelessWidget {
+  const PasswordVisibilityButton({required this.obscured, required this.onPressed, super.key});
+
+  final bool obscured;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: obscured ? 'Pokaż hasło' : 'Ukryj hasło',
+    icon: Icon(obscured ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+    onPressed: onPressed,
+  );
 }
 
 /// Drop-down with the label above the box, same look as [PodwozkaTextField].

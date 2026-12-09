@@ -54,7 +54,7 @@ void main() {
       push.opened.add(const PushMessage(data: {'type': 'ride.driver_assigned', 'ride_id': 'r1'}));
       await tester.pumpAndSettle();
       // The router guard still applies: without a session the user logs in first.
-      expect(find.text('Zaloguj się lub załóż konto'), findsOneWidget);
+      expect(find.text('Zaloguj się'), findsOneWidget);
     });
   });
 }
