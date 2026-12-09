@@ -40,9 +40,11 @@ async def check_rate_limit(redis: Redis, client_ip: str, limit: int) -> None:
 async def register(
     identity: IdentityAdmin, session: AsyncSession, body: RegisterRequest
 ) -> RegisterResponse:
+    if await users_service.phone_taken(session, body.phone):
+        raise HTTPException(status.HTTP_409_CONFLICT, users_service.PHONE_TAKEN_MESSAGE)
     try:
         user_id = await identity.create_user(
-            body.email, body.password, body.first_name, body.last_name, body.phone
+            body.email, body.password, body.first_name, body.last_name
         )
     except UserAlreadyExistsError as exc:
         raise HTTPException(
@@ -62,6 +64,14 @@ async def register(
         await users_service.create_registered_user(
             session, user_id, body.email, f"{body.first_name} {body.last_name}", body.phone
         )
+    except users_service.PhoneTakenError as exc:  # lost a race for the phone number
+        try:
+            await identity.delete_user(user_id)
+        except Exception:
+            logger.warning(
+                "Keycloak user was not removed after phone conflict (user_id=%s)", user_id
+            )
+        raise HTTPException(status.HTTP_409_CONFLICT, users_service.PHONE_TAKEN_MESSAGE) from exc
     except Exception:  # account exists in Keycloak; the app's profile form is the fallback
         await session.rollback()
         logger.warning("Local profile was not created after registration (user_id=%s)", user_id)

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core import keycloak_admin
 from app.core.db import get_sessionmaker
@@ -48,7 +48,6 @@ async def test_register_creates_account_without_authentication(
     assert response.status_code == 201
     assert response.json() == {"user_id": "kc-user-1"}
     assert identity.created[0]["email"] == "anna@example.com"
-    assert identity.created[0]["phone"] == "+48600100200"
     assert identity.granted == []  # roles come from default-roles-podwozka, never from here
 
 
@@ -59,6 +58,48 @@ async def test_register_returns_409_when_email_taken(
     response = await client.post(URL, json=BODY)
     assert response.status_code == 409
     assert response.json()["detail"] == "Konto z tym adresem e-mail już istnieje"
+
+
+async def test_register_returns_409_when_phone_taken_without_calling_keycloak(
+    client: AsyncClient, identity: FakeIdentity
+) -> None:
+    async with get_sessionmaker()() as session:
+        session.add(User(id="other", phone="+48600100200", phone_verified=False))
+        await session.commit()
+    response = await client.post(URL, json=BODY)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Konto z tym numerem telefonu już istnieje"
+    assert identity.created == []
+
+
+async def test_register_phone_race_deletes_keycloak_user_and_returns_409(
+    client: AsyncClient, identity: FakeIdentity, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with get_sessionmaker()() as session:
+        session.add(User(id="other", phone="+48600100200", phone_verified=False))
+        await session.commit()
+
+    async def not_taken(*args: Any, **kwargs: Any) -> bool:
+        return False  # the check passed, the concurrent insert wins afterwards
+
+    monkeypatch.setattr(users_service, "phone_taken", not_taken)
+    response = await client.post(URL, json=BODY)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Konto z tym numerem telefonu już istnieje"
+    assert identity.deleted == ["kc-user-1"]
+    async with get_sessionmaker()() as session:
+        assert await session.get(User, "kc-user-1") is None
+
+
+async def test_register_allows_phone_of_deleted_account(
+    client: AsyncClient, identity: FakeIdentity
+) -> None:
+    async with get_sessionmaker()() as session:
+        session.add(
+            User(id="gone", phone="+48600100200", phone_verified=False, deleted_at=func.now())
+        )
+        await session.commit()
+    assert (await client.post(URL, json=BODY)).status_code == 201
 
 
 async def test_register_returns_422_when_keycloak_rejects_password(
@@ -161,7 +202,9 @@ async def test_register_returns_503_when_service_account_not_configured(
 
 async def test_register_limits_attempts_per_ip(client: AsyncClient, identity: FakeIdentity) -> None:
     for i in range(5):
-        ok = await client.post(URL, json={**BODY, "email": f"u{i}@example.com"})
+        ok = await client.post(
+            URL, json={**BODY, "email": f"u{i}@example.com", "phone": f"60010030{i}"}
+        )
         assert ok.status_code == 201
     blocked = await client.post(URL, json={**BODY, "email": "u6@example.com"})
     assert blocked.status_code == 429

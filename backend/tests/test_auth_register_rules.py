@@ -22,6 +22,12 @@ from tests.fakes import FakeIdentity
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _phone_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(users_service, "phone_taken", AsyncMock(return_value=False))
+
+
 VALID: dict[str, Any] = {
     "email": "  Jan.Kowalski@Example.COM ",
     "password": "tajne1234",
@@ -97,7 +103,7 @@ async def test_service_returns_new_user_id(monkeypatch: pytest.MonkeyPatch) -> N
     result = await service.register(identity, session, RegisterRequest(**VALID))
     assert result.user_id == "kc-user-1"
     assert identity.created[0]["email"] == "jan.kowalski@example.com"
-    assert identity.created[0]["phone"] == "+48600100200"
+    assert "phone" not in identity.created[0]  # Keycloak does not store it
     create_profile.assert_awaited_once_with(
         session, "kc-user-1", "jan.kowalski@example.com", "Jan Kowalski", "+48600100200"
     )
@@ -155,23 +161,14 @@ async def test_keycloak_create_user_sends_permanent_password_and_returns_id() ->
     seen: list[dict[str, Any]] = []
     location = {"Location": "http://kc/admin/realms/podwozka/users/abc-123"}
     admin = _admin(_handler(httpx.Response(201, headers=location), seen))
-    user_id = await admin.create_user("a@b.pl", "tajne1234", "Jan", "Kowalski", "+48600100200")
+    user_id = await admin.create_user("a@b.pl", "tajne1234", "Jan", "Kowalski")
     assert user_id == "abc-123"
     sent = seen[0]
     assert sent["username"] == sent["email"] == "a@b.pl"
     assert sent["enabled"] is True and sent["emailVerified"] is True
     assert sent["credentials"] == [{"type": "password", "value": "tajne1234", "temporary": False}]
-    assert sent["attributes"] == {"phone": ["+48600100200"]}
+    assert "attributes" not in sent  # phone lives only in users.phone
     assert "realmRoles" not in sent
-
-
-async def test_keycloak_create_user_omits_phone_attribute_when_absent() -> None:
-    seen: list[dict[str, Any]] = []
-    location = {"Location": "http://kc/x/users/u1"}
-    await _admin(_handler(httpx.Response(201, headers=location), seen)).create_user(
-        "a@b.pl", "tajne1234", "Jan", "Kowalski"
-    )
-    assert "attributes" not in seen[0]
 
 
 @pytest.mark.parametrize(
@@ -201,3 +198,66 @@ def test_schema_rejects_malformed_email_with_polish_message(email: str) -> None:
 def test_schema_accepts_demo_domain_reserved_for_testing() -> None:
     # *.test is used by the demo accounts; EmailStr would reject it as a special-use domain.
     assert RegisterRequest(**{**VALID, "email": "nowy@podwozka.test"}).email == "nowy@podwozka.test"
+
+
+async def test_service_does_not_call_keycloak_when_phone_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(users_service, "phone_taken", AsyncMock(return_value=True))
+    identity = FakeIdentity()
+    with pytest.raises(HTTPException) as exc:
+        await service.register(identity, AsyncMock(), RegisterRequest(**VALID))
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "Konto z tym numerem telefonu już istnieje"
+    assert identity.created == []
+
+
+async def test_service_removes_keycloak_user_when_phone_race_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        users_service,
+        "create_registered_user",
+        AsyncMock(side_effect=users_service.PhoneTakenError("+48600100200")),
+    )
+    identity = FakeIdentity()
+    with pytest.raises(HTTPException) as exc:
+        await service.register(identity, AsyncMock(), RegisterRequest(**VALID))
+    assert exc.value.status_code == 409
+    assert identity.deleted == ["kc-user-1"]
+
+
+async def test_service_returns_409_even_if_compensating_delete_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(
+        users_service,
+        "create_registered_user",
+        AsyncMock(side_effect=users_service.PhoneTakenError("+48600100200")),
+    )
+    identity = FakeIdentity()
+    identity.delete_error = IdentityAdminError("kc down")
+    with pytest.raises(HTTPException) as exc:
+        await service.register(identity, AsyncMock(), RegisterRequest(**VALID))
+    assert exc.value.status_code == 409
+    assert "kc-user-1" in caplog.text and "600" not in caplog.text
+
+
+@pytest.mark.parametrize("status_code,ok", [(204, True), (404, True), (500, False)])
+async def test_keycloak_delete_user(status_code: int, ok: bool) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "t"})
+        calls.append((request.method, request.url.path))
+        assert request.headers["Authorization"] == "Bearer t"
+        return httpx.Response(status_code)
+
+    admin = _admin(handle)
+    if ok:
+        await admin.delete_user("abc-123")
+    else:
+        with pytest.raises(IdentityAdminError):
+            await admin.delete_user("abc-123")
+    assert calls == [("DELETE", "/admin/realms/podwozka/users/abc-123")]

@@ -16,7 +16,7 @@ from app.modules.auth.schemas import RegisterRequest, RegisterResponse
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 REGISTER_RESPONSES: Responses = {
-    409: {"description": "Konto z tym adresem e-mail już istnieje"},
+    409: {"description": "Konto z tym adresem e-mail lub numerem telefonu już istnieje"},
     422: {"description": "Błędne dane lub hasło niespełniające polityki"},
     429: {"description": "Zbyt wiele prób rejestracji z jednego adresu IP"},
     503: {"description": "Rejestracja chwilowo niedostępna"},

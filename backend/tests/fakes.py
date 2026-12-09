@@ -52,6 +52,8 @@ class FakeIdentity:
         self.fail = False
         self.created: list[dict[str, str | None]] = []
         self.create_error: Exception | None = None
+        self.deleted: list[str] = []
+        self.delete_error: Exception | None = None
 
     async def create_user(
         self,
@@ -59,7 +61,6 @@ class FakeIdentity:
         password: str,
         first_name: str,
         last_name: str,
-        phone: str | None = None,
     ) -> str:
         if self.create_error is not None:
             raise self.create_error
@@ -69,10 +70,14 @@ class FakeIdentity:
                 "password": password,
                 "first_name": first_name,
                 "last_name": last_name,
-                "phone": phone,
             }
         )
         return f"kc-user-{len(self.created)}"
+
+    async def delete_user(self, user_id: str) -> None:
+        if self.delete_error is not None:
+            raise self.delete_error
+        self.deleted.append(user_id)
 
     async def grant_realm_role(self, user_id: str, role: str) -> None:
         if self.fail:
