@@ -12,7 +12,7 @@ Name | Type | Description | Notes
 **password** | **String** |  | 
 **firstName** | **String** |  | 
 **lastName** | **String** |  | 
-**phone** | **String** | Opcjonalny numer, np. +48 600 100 200 | [optional] 
+**phone** | **String** | Numer telefonu (wymagany), np. +48 600 100 200; zapisywany jako E.164 | 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

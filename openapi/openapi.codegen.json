@@ -3721,9 +3721,8 @@
           },
           "phone": {
             "type": "string",
-            "nullable": true,
             "title": "Phone",
-            "description": "Opcjonalny numer, np. +48 600 100 200"
+            "description": "Numer telefonu (wymagany), np. +48 600 100 200; zapisywany jako E.164"
           }
         },
         "additionalProperties": false,
@@ -3732,7 +3731,8 @@
           "email",
           "password",
           "first_name",
-          "last_name"
+          "last_name",
+          "phone"
         ],
         "title": "RegisterRequest"
       },

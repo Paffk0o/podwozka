@@ -4,7 +4,8 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-_PHONE = re.compile(r"^\+?[0-9 ]{9,15}$")
+_E164 = re.compile(r"^\+[1-9]\d{7,14}$")  # same rule as PhoneE164 in users/schemas.py
+_PHONE_SEPARATORS = re.compile(r"[\s-]")
 # Deliberately simple: EmailStr rejects special-use domains (e.g. *.test used by demo accounts)
 # and returns English messages that the apps would show to users.
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s.]+$")
@@ -21,7 +22,9 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128, repr=False)
     first_name: Name
     last_name: Name
-    phone: str | None = Field(default=None, description="Opcjonalny numer, np. +48 600 100 200")
+    phone: str = Field(
+        description="Numer telefonu (wymagany), np. +48 600 100 200; zapisywany jako E.164",
+    )
 
     @field_validator("email", mode="before")
     @classmethod
@@ -44,15 +47,13 @@ class RegisterRequest(BaseModel):
 
     @field_validator("phone")
     @classmethod
-    def _valid_phone(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = value.strip()
-        if not value:
-            return None
-        if not _PHONE.match(value):
+    def _normalize_phone(cls, value: str) -> str:
+        digits = _PHONE_SEPARATORS.sub("", value)
+        if re.fullmatch(r"\d{9}", digits):  # national number without prefix -> Poland
+            digits = f"+48{digits}"
+        if not _E164.match(digits):
             raise ValueError("Nieprawidłowy numer telefonu")
-        return value
+        return digits
 
 
 class RegisterResponse(BaseModel):
