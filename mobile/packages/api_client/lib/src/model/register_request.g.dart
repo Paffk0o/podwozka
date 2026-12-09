@@ -15,7 +15,7 @@ abstract class _$RegisterRequestCWProxy {
 
   RegisterRequest lastName(String lastName);
 
-  RegisterRequest phone(String? phone);
+  RegisterRequest phone(String phone);
 
   /// Creates a new instance with the provided field values.
   /// Omitted fields keep their values; explicit `null` clears nullable fields.
@@ -30,7 +30,7 @@ abstract class _$RegisterRequestCWProxy {
     String password,
     String firstName,
     String lastName,
-    String? phone,
+    String phone,
   });
 }
 
@@ -54,7 +54,7 @@ class _$RegisterRequestCWProxyImpl implements _$RegisterRequestCWProxy {
   RegisterRequest lastName(String lastName) => call(lastName: lastName);
 
   @override
-  RegisterRequest phone(String? phone) => call(phone: phone);
+  RegisterRequest phone(String phone) => call(phone: phone);
 
   /// Creates a new instance with the provided field values.
   /// Omitted fields keep their values; explicit `null` clears nullable fields.
@@ -89,10 +89,10 @@ class _$RegisterRequestCWProxyImpl implements _$RegisterRequestCWProxy {
           ? _value.lastName
           // ignore: cast_nullable_to_non_nullable
           : lastName as String,
-      phone: phone == const $CopyWithPlaceholder()
+      phone: phone == const $CopyWithPlaceholder() || phone == null
           ? _value.phone
           // ignore: cast_nullable_to_non_nullable
-          : phone as String?,
+          : phone as String,
     );
   }
 }
@@ -112,14 +112,20 @@ RegisterRequest _$RegisterRequestFromJson(Map<String, dynamic> json) =>
     $checkedCreate('RegisterRequest', json, ($checkedConvert) {
       $checkKeys(
         json,
-        requiredKeys: const ['email', 'password', 'first_name', 'last_name'],
+        requiredKeys: const [
+          'email',
+          'password',
+          'first_name',
+          'last_name',
+          'phone',
+        ],
       );
       final val = RegisterRequest(
         email: $checkedConvert('email', (v) => v as String),
         password: $checkedConvert('password', (v) => v as String),
         firstName: $checkedConvert('first_name', (v) => v as String),
         lastName: $checkedConvert('last_name', (v) => v as String),
-        phone: $checkedConvert('phone', (v) => v as String?),
+        phone: $checkedConvert('phone', (v) => v as String),
       );
       return val;
     }, fieldKeyMap: const {'firstName': 'first_name', 'lastName': 'last_name'});
@@ -130,5 +136,5 @@ Map<String, dynamic> _$RegisterRequestToJson(RegisterRequest instance) =>
       'password': instance.password,
       'first_name': instance.firstName,
       'last_name': instance.lastName,
-      'phone': ?instance.phone,
+      'phone': instance.phone,
     };

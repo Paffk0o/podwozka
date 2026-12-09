@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, status
 
 from app.core.config import get_settings
+from app.core.db import SessionDep
 from app.core.errors import Responses
 from app.core.keycloak_admin import IdentityAdmin, get_identity_admin_or_503
 from app.core.redis import get_redis
@@ -32,10 +33,11 @@ REGISTER_RESPONSES: Responses = {
 async def register(
     request: Request,
     body: RegisterRequest,
+    session: SessionDep,
     identity: Annotated[IdentityAdmin, Depends(get_identity_admin_or_503)],
 ) -> RegisterResponse:
     client_ip = request.client.host if request.client else "unknown"
     await service.check_rate_limit(
         get_redis(), client_ip, get_settings().register_max_per_ip_per_hour
     )
-    return await service.register(identity, body)
+    return await service.register(identity, session, body)

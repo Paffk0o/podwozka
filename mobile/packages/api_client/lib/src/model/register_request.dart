@@ -26,7 +26,7 @@ class RegisterRequest {
 
     required this.lastName,
 
-    this.phone,
+    required this.phone,
   });
 
   /// Adres e-mail (login); zapisywany małymi literami
@@ -42,9 +42,9 @@ class RegisterRequest {
   @JsonKey(name: r'last_name', required: true, includeIfNull: false)
   final String lastName;
 
-  /// Opcjonalny numer, np. +48 600 100 200
-  @JsonKey(name: r'phone', required: false, includeIfNull: false)
-  final String? phone;
+  /// Numer telefonu (wymagany), np. +48 600 100 200; zapisywany jako E.164
+  @JsonKey(name: r'phone', required: true, includeIfNull: false)
+  final String phone;
 
   @override
   bool operator ==(Object other) =>
@@ -62,7 +62,7 @@ class RegisterRequest {
       password.hashCode +
       firstName.hashCode +
       lastName.hashCode +
-      (phone == null ? 0 : phone.hashCode);
+      phone.hashCode;
 
   factory RegisterRequest.fromJson(Map<String, dynamic> json) =>
       _$RegisterRequestFromJson(json);

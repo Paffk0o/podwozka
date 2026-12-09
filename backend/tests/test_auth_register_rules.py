@@ -2,6 +2,7 @@
 
 import json
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -16,6 +17,7 @@ from app.core.keycloak_admin import (
 )
 from app.modules.auth import service
 from app.modules.auth.schemas import RegisterRequest
+from app.modules.users import service as users_service
 from tests.fakes import FakeIdentity
 
 pytestmark = pytest.mark.unit
@@ -25,6 +27,7 @@ VALID: dict[str, Any] = {
     "password": "tajne1234",
     "first_name": " Jan ",
     "last_name": "Kowalski",
+    "phone": "600 100 200",
 }
 
 
@@ -32,7 +35,7 @@ def test_schema_normalizes_email_and_names() -> None:
     body = RegisterRequest(**VALID)
     assert body.email == "jan.kowalski@example.com"
     assert body.first_name == "Jan"
-    assert body.phone is None
+    assert body.phone == "+48600100200"
 
 
 @pytest.mark.parametrize("password", ["krotk1", "samelitery", "12345678", "a1"])
@@ -43,23 +46,74 @@ def test_schema_rejects_weak_passwords(password: str) -> None:
 
 @pytest.mark.parametrize(
     "field,value",
-    [("email", "nie-email"), ("first_name", "   "), ("last_name", "x" * 101), ("phone", "12ab")],
+    [
+        ("email", "nie-email"),
+        ("first_name", "   "),
+        ("last_name", "x" * 101),
+        ("phone", "12ab"),
+        ("phone", "   "),
+        ("phone", "+0600100200"),
+        ("phone", "12345"),
+    ],
 )
 def test_schema_rejects_invalid_fields(field: str, value: str) -> None:
     with pytest.raises(ValidationError):
         RegisterRequest(**{**VALID, field: value})
 
 
-def test_schema_accepts_polish_phone_formats() -> None:
-    assert RegisterRequest(**{**VALID, "phone": "+48 600 100 200"}).phone == "+48 600 100 200"
-    assert RegisterRequest(**{**VALID, "phone": "600100200"}).phone == "600100200"
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("+48 600 700 800", "+48600700800"),
+        ("600700800", "+48600700800"),
+        ("600-700-800", "+48600700800"),
+        (" 600 700-800 ", "+48600700800"),
+        ("+44 20 7946 0958", "+442079460958"),
+    ],
+)
+def test_schema_normalizes_phone_to_e164(raw: str, expected: str) -> None:
+    assert RegisterRequest(**{**VALID, "phone": raw}).phone == expected
 
 
-async def test_service_returns_new_user_id() -> None:
+def test_schema_requires_phone() -> None:
+    data = {k: v for k, v in VALID.items() if k != "phone"}
+    with pytest.raises(ValidationError, match="phone"):
+        RegisterRequest(**data)
+
+
+@pytest.mark.parametrize(
+    "phone", ["12ab", "12345", "+0600100200", "600 700 80", "+48 600 700 8000000000"]
+)
+def test_schema_rejects_invalid_phone_with_polish_message(phone: str) -> None:
+    with pytest.raises(ValidationError, match="Nieprawidłowy numer telefonu"):
+        RegisterRequest(**{**VALID, "phone": phone})
+
+
+async def test_service_returns_new_user_id(monkeypatch: pytest.MonkeyPatch) -> None:
     identity = FakeIdentity()
-    result = await service.register(identity, RegisterRequest(**VALID))
+    create_profile = AsyncMock()
+    monkeypatch.setattr(users_service, "create_registered_user", create_profile)
+    session = AsyncMock()
+    result = await service.register(identity, session, RegisterRequest(**VALID))
     assert result.user_id == "kc-user-1"
     assert identity.created[0]["email"] == "jan.kowalski@example.com"
+    assert identity.created[0]["phone"] == "+48600100200"
+    create_profile.assert_awaited_once_with(
+        session, "kc-user-1", "jan.kowalski@example.com", "Jan Kowalski", "+48600100200"
+    )
+
+
+async def test_service_still_returns_user_id_when_profile_insert_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(
+        users_service, "create_registered_user", AsyncMock(side_effect=RuntimeError("db down"))
+    )
+    session = AsyncMock()
+    result = await service.register(FakeIdentity(), session, RegisterRequest(**VALID))
+    assert result.user_id == "kc-user-1"
+    session.rollback.assert_awaited_once()
+    assert "tajne1234" not in caplog.text and "600" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -74,7 +128,7 @@ async def test_service_maps_identity_errors(error: Exception, code: int) -> None
     identity = FakeIdentity()
     identity.create_error = error
     with pytest.raises(HTTPException) as exc:
-        await service.register(identity, RegisterRequest(**VALID))
+        await service.register(identity, AsyncMock(), RegisterRequest(**VALID))
     assert exc.value.status_code == code
     assert "keycloak" not in str(exc.value.detail).lower()
 
