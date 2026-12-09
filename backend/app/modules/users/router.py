@@ -32,7 +32,12 @@ async def get_me(principal: PrincipalDep, session: SessionDep) -> Me:
     return service.to_me(user, principal)
 
 
-@router.put("", response_model=Me, summary="Utwórz lub zaktualizuj mój profil")
+@router.put(
+    "",
+    response_model=Me,
+    summary="Utwórz lub zaktualizuj mój profil",
+    responses={409: {"description": "Konto z tym numerem telefonu już istnieje"}},
+)
 async def upsert_me(principal: PrincipalDep, session: SessionDep, body: MeUpsert) -> Me:
     user = await service.upsert_me(session, principal, body)
     return service.to_me(user, principal)

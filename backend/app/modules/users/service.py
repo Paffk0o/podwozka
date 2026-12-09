@@ -1,12 +1,35 @@
 from collections.abc import Collection
 
+from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import Principal
 from app.modules.users.models import DeviceToken, User
 from app.modules.users.schemas import DeviceTokenIn, Me, MeUpsert
+
+PHONE_TAKEN_MESSAGE = "Konto z tym numerem telefonu już istnieje"
+PHONE_INDEX = "uq_users_phone_active"
+
+
+class PhoneTakenError(Exception):
+    """Another active account already uses this phone number."""
+
+
+def is_phone_conflict(exc: IntegrityError) -> bool:
+    return PHONE_INDEX in str(exc.orig)
+
+
+async def phone_taken(
+    session: AsyncSession, phone: str, *, except_user_id: str | None = None
+) -> bool:
+    """True if another active account (not `except_user_id`) uses this phone."""
+    query = select(User.id).where(User.phone == phone, User.deleted_at.is_(None)).limit(1)
+    if except_user_id is not None:
+        query = query.where(User.id != except_user_id)
+    return (await session.execute(query)).first() is not None
 
 
 async def get_user(session: AsyncSession, user_id: str) -> User | None:
@@ -27,6 +50,10 @@ async def users_by_id(session: AsyncSession, user_ids: Collection[str]) -> dict[
 async def upsert_me(session: AsyncSession, principal: Principal, data: MeUpsert) -> User:
     """Create the local profile on first login, or update it. Email always comes from the token."""
     user = await session.get(User, principal.sub)
+    if data.phone is not None and await phone_taken(
+        session, data.phone, except_user_id=principal.sub
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, PHONE_TAKEN_MESSAGE)
     if user is None:
         user = User(id=principal.sub, phone_verified=False)
         session.add(user)
@@ -39,7 +66,13 @@ async def upsert_me(session: AsyncSession, principal: Principal, data: MeUpsert)
         user.phone = data.phone
         user.phone_verified = False
     user.deleted_at = None
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        if is_phone_conflict(exc):
+            raise HTTPException(status.HTTP_409_CONFLICT, PHONE_TAKEN_MESSAGE) from exc
+        raise
     await session.refresh(user)
     return user
 
@@ -67,13 +100,20 @@ async def create_registered_user(
     session: AsyncSession, user_id: str, email: str, full_name: str, phone: str
 ) -> None:
     """Complete local profile right after self-registration (id = Keycloak user id).
-    ON CONFLICT DO NOTHING keeps it safe if the profile already exists."""
-    await session.execute(
-        insert(User)
-        .values(id=user_id, email=email, full_name=full_name, phone=phone, phone_verified=False)
-        .on_conflict_do_nothing(index_elements=[User.id])
-    )
-    await session.commit()
+    ON CONFLICT (id) DO NOTHING keeps it safe if the profile already exists; a phone
+    conflict is not swallowed and raises PhoneTakenError (rolled back)."""
+    try:
+        await session.execute(
+            insert(User)
+            .values(id=user_id, email=email, full_name=full_name, phone=phone, phone_verified=False)
+            .on_conflict_do_nothing(index_elements=[User.id])
+        )
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        if is_phone_conflict(exc):
+            raise PhoneTakenError(phone) from exc
+        raise
 
 
 def to_me(user: User, principal: Principal) -> Me:

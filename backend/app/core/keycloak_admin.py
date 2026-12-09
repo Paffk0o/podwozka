@@ -31,8 +31,9 @@ class IdentityAdmin(Protocol):
         password: str,
         first_name: str,
         last_name: str,
-        phone: str | None = None,
     ) -> str: ...
+
+    async def delete_user(self, user_id: str) -> None: ...
 
 
 class KeycloakAdmin:
@@ -70,11 +71,11 @@ class KeycloakAdmin:
         password: str,
         first_name: str,
         last_name: str,
-        phone: str | None = None,
     ) -> str:
         """Creates an enabled user with a permanent password (e-mail marked as verified:
         no verification e-mail, by design) and returns the new user id.
-        Never logs or echoes the password."""
+        Never logs or echoes the password. The phone number is not sent: Keycloak would drop an
+        undeclared attribute, the local `users.phone` is the source of truth."""
         payload: dict[str, Any] = {
             "username": email,
             "email": email,
@@ -84,8 +85,6 @@ class KeycloakAdmin:
             "emailVerified": True,
             "credentials": [{"type": "password", "value": password, "temporary": False}],
         }
-        if phone:
-            payload["attributes"] = {"phone": [phone]}
         try:
             async with httpx.AsyncClient(timeout=10, transport=self._transport) as client:
                 headers = {"Authorization": f"Bearer {await self._token(client)}"}
@@ -103,6 +102,19 @@ class KeycloakAdmin:
         if response.status_code != 201 or not user_id:
             raise IdentityAdminError(f"create user: HTTP {response.status_code}")
         return user_id
+
+    async def delete_user(self, user_id: str) -> None:
+        """Deletes a user (compensation for a failed registration). Idempotent: 404 is fine."""
+        try:
+            async with httpx.AsyncClient(timeout=10, transport=self._transport) as client:
+                headers = {"Authorization": f"Bearer {await self._token(client)}"}
+                response = await client.delete(
+                    f"{self._base}/admin/realms/{self._realm}/users/{user_id}", headers=headers
+                )
+        except httpx.HTTPError as exc:
+            raise IdentityAdminError(type(exc).__name__) from exc
+        if response.status_code not in (204, 404):
+            raise IdentityAdminError(f"delete user: HTTP {response.status_code}")
 
     async def grant_realm_role(self, user_id: str, role: str) -> None:
         """Idempotent. The role representation is taken from the roles still available to
