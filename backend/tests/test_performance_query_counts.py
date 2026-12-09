@@ -5,6 +5,7 @@ counts must be equal.
 """
 
 import uuid
+import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -48,7 +49,13 @@ async def add_rides(n: int, passenger: str, driver: str | None, scheduled: bool 
             await session.execute(select(Tariff.id).where(Tariff.region_id == rid).limit(1))
         ).scalar_one()
         if await session.get(User, passenger) is None:
-            session.add(User(id=passenger, full_name="Pasażer", phone="+48600000001"))
+            session.add(
+                User(
+                    id=passenger,
+                    full_name="Pasażer",
+                    phone=f"+48600{zlib.crc32(passenger.encode()) % 1_000_000:06d}",
+                )
+            )
         now = datetime.now(UTC)
         for i in range(n):
             ride_id = uuid.uuid4()

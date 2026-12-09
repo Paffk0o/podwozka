@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     keycloak_internal_url: str | None = None
     keycloak_backend_client_id: str = "podwozka-backend"
     keycloak_backend_client_secret: str | None = None
+    register_max_per_ip_per_hour: int = 5
 
     # Driver documents: Azure Blob Storage (locally Azurite). Public URL = address used in SAS
     # links handed to the apps (inside Docker the API talks to http://azurite:10000).

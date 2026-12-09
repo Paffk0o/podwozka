@@ -1,6 +1,10 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
+from app.core.db import get_sessionmaker
+from app.modules.users.models import User
 from tests.conftest import TokenFactory, auth
 
 pytestmark = pytest.mark.integration
@@ -55,3 +59,37 @@ async def test_users_cannot_see_each_other(client: AsyncClient, make_token: Toke
     await client.put("/me", headers=auth(make_token(sub="alice")), json={"full_name": "Alice"})
     response = await client.get("/me", headers=auth(make_token(sub="bob")))
     assert response.status_code == 404
+
+
+async def test_phone_used_by_another_active_account_is_rejected(
+    client: AsyncClient, make_token: TokenFactory
+) -> None:
+    await client.put("/me", headers=auth(make_token(sub="a")), json={"phone": "+48600100200"})
+    response = await client.put(
+        "/me", headers=auth(make_token(sub="b")), json={"phone": "+48600100200"}
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Konto z tym numerem telefonu już istnieje"
+
+
+async def test_resending_own_phone_is_fine(client: AsyncClient, make_token: TokenFactory) -> None:
+    token = make_token(sub="a")
+    await client.put("/me", headers=auth(token), json={"phone": "+48600100200"})
+    response = await client.put("/me", headers=auth(token), json={"phone": "+48600100200"})
+    assert response.status_code == 200
+
+
+async def test_database_rejects_duplicate_active_phone_but_not_deleted_or_null() -> None:
+    async with get_sessionmaker()() as session:
+        session.add_all(
+            [
+                User(id="a", phone="+48600100200", phone_verified=False),
+                User(id="n1", phone=None, phone_verified=False),
+                User(id="n2", phone=None, phone_verified=False),
+                User(id="d", phone="+48600100200", phone_verified=False, deleted_at=func.now()),
+            ]
+        )
+        await session.commit()
+        session.add(User(id="b", phone="+48600100200", phone_verified=False))
+        with pytest.raises(IntegrityError):
+            await session.commit()

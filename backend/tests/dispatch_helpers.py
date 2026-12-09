@@ -1,5 +1,6 @@
 """Shared setup for dispatch / driver-work tests: approved drivers placed on the map."""
 
+import zlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,6 +18,11 @@ from tests.conftest import KRAKOW, WIELICZKA, TokenFactory, auth
 PICKUP = GeoPoint(lat=WIELICZKA["location"]["lat"], lng=WIELICZKA["location"]["lng"])
 
 
+def _driver_phone(user_id: str) -> str:
+    """Distinct phone per driver (active accounts need unique numbers)."""
+    return f"+4860{zlib.crc32(user_id.encode()) % 10_000_000:07d}"
+
+
 async def region_id(name: str = "Gmina Wieliczka") -> Any:
     async with get_sessionmaker()() as session:
         return (await session.execute(select(Region.id).where(Region.name == name))).scalar_one()
@@ -32,7 +38,7 @@ async def make_driver(
     """An approved, online driver `km_from_pickup` north of the Wieliczka pickup point."""
     rid = await region_id(region)
     async with get_sessionmaker()() as session:
-        session.add(User(id=user_id, full_name=f"Kierowca {user_id}", phone="+48600100200"))
+        session.add(User(id=user_id, full_name=f"Kierowca {user_id}", phone=_driver_phone(user_id)))
         await session.flush()
         session.add(
             DriverProfile(
