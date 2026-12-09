@@ -140,7 +140,16 @@ void main() {
     });
 
     for (final (status, body, message) in <(int, Object, String)>[
-      (409, {'detail': 'exists'}, 'Konto z tym adresem e-mail już istnieje'),
+      (
+        409,
+        {'detail': 'Konto z tym adresem e-mail już istnieje'},
+        'Konto z tym adresem e-mail już istnieje',
+      ),
+      (
+        409,
+        {'detail': 'Konto z tym numerem telefonu już istnieje'},
+        'Konto z tym numerem telefonu już istnieje',
+      ),
       (422, {'detail': 'Hasło jest za słabe'}, 'Hasło jest za słabe'),
       (429, {'detail': 'limit'}, 'Zbyt wiele prób rejestracji. Spróbuj ponownie za godzinę.'),
       (503, {'detail': 'down'}, 'Rejestracja jest chwilowo niedostępna. Spróbuj za kilka minut.'),

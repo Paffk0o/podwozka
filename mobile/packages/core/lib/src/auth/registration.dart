@@ -16,6 +16,10 @@ String registrationErrorMessage(Object error) {
     final status = error.response?.statusCode;
     switch (status) {
       case 409:
+        // The backend tells which value is taken (e-mail or phone number).
+        final data = error.response?.data;
+        final detail = data is Map ? data['detail'] : null;
+        if (detail is String && detail.trim().isNotEmpty) return detail.trim();
         return 'Konto z tym adresem e-mail już istnieje';
       case 429:
         return 'Zbyt wiele prób rejestracji. Spróbuj ponownie za godzinę.';
