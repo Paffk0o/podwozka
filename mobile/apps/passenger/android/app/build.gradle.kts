@@ -42,7 +42,6 @@ android {
     }
 
     defaultConfig {
-        manifestPlaceholders["appAuthRedirectScheme"] = "pl.podwozka.passenger"
         // Registered in Firebase (google-services.json) under this id. The Kotlin namespace
         // above stays as generated.
         applicationId = "pl.podwozka.passenger"

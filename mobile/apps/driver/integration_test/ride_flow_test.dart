@@ -42,9 +42,18 @@ String _jwt(Map<String, Object?> claims) {
 }
 
 /// Keycloak: "logging in" instantly returns the token of an approved driver.
-class _FakeOidc implements OidcClient {
+class _FakeOidc implements CredentialsOidcClient {
   @override
-  Future<AuthTokens> login() async => AuthTokens(
+  Future<AuthTokens> login() => throw UnsupportedError('the app signs in with a password');
+
+  @override
+  Future<void> revokeSession(String? refreshToken) async {}
+
+  @override
+  Future<AuthTokens> loginWithPassword({
+    required String username,
+    required String password,
+  }) async => AuthTokens(
     accessToken: _jwt({
       'sub': 'd1',
       'name': 'Jan Kierowca',
@@ -153,8 +162,10 @@ Future<void> _tap(WidgetTester tester, String label, {required String thenExpect
 Future<_World> _goOnline(WidgetTester tester) async {
   final world = await _launch(tester);
 
-  await _waitFor(tester, find.text('Zaloguj się lub załóż konto'));
-  await tester.tap(find.text('Zaloguj się lub załóż konto'));
+  await _waitFor(tester, find.text('Zaloguj się'));
+  await tester.enterText(find.byType(TextFormField).first, 'test@podwozka.test');
+  await tester.enterText(find.byType(TextFormField).last, 'Test1234!');
+  await tester.tap(find.text('Zaloguj się'));
   await _waitFor(tester, find.text('Jesteś offline'));
   world.server.server({
     'type': 'auth_ok',

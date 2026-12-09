@@ -12,14 +12,11 @@ void main() {
       expect(AppConfig.driver().allowInsecureHttp, isFalse);
     });
 
-    test('derives the device-token app and the OIDC redirects from the client', () {
+    test('derives the device-token app from the client', () {
       final passenger = AppConfig.passenger();
       expect(passenger.clientId, 'passenger-app');
       expect(passenger.deviceTokenApp, 'passenger');
-      expect(passenger.redirectUrl, 'pl.podwozka.passenger:/oauthredirect');
-      expect(passenger.postLogoutRedirectUrl, 'pl.podwozka.passenger:/logout');
       expect(AppConfig.driver().deviceTokenApp, 'driver');
-      expect(AppConfig.driver().redirectUrl, 'pl.podwozka.driver:/oauthredirect');
     });
 
     test('does not ask for offline_access, so sessions end with the realm SSO session', () {

@@ -19,17 +19,21 @@ class ProfileGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final me = ref.watch(meProvider);
+    // The name (and phone) given at registration are in the token — do not ask twice.
+    final tokens = ref.watch(authControllerProvider).value;
     return switch (me) {
       AsyncData(:final value) when isProfileComplete(value) => child,
       AsyncData(:final value) => ProfileFormScreen(
-        initialName: value.fullName,
-        initialPhone: value.phone,
+        initialName: _filled(value.fullName) ?? _filled(tokens?.name),
+        initialPhone: _filled(value.phone) ?? _filled(tokens?.phoneNumber),
       ),
       AsyncError(:final error) => _ProfileError(message: apiErrorMessage(error)),
       _ => const Scaffold(body: StateView.loading()),
     };
   }
 }
+
+String? _filled(String? text) => (text?.trim().isEmpty ?? true) ? null : text!.trim();
 
 class _ProfileError extends ConsumerWidget {
   const _ProfileError({required this.message});

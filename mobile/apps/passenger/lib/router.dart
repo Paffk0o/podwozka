@@ -9,9 +9,13 @@ import 'routes.dart';
 final routerProvider = Provider<GoRouter>(
   (ref) => createAuthRouter(
     ref,
-    login: const LoginScreen(
+    login: const CredentialsLoginScreen(
       title: 'Podwózka',
       subtitle: 'Przejazdy w Twojej gminie — teraz albo na później.',
+    ),
+    register: const RegisterScreen(
+      title: 'Załóż konto',
+      subtitle: 'Kilka danych i możesz zamawiać przejazdy w swojej gminie.',
     ),
     homePath: Routes.home,
     routes: [

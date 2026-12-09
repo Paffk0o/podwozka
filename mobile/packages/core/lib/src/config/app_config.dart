@@ -50,18 +50,15 @@ class AppConfig {
   /// Keycloak client id (`passenger-app`, `driver-app`, `admin-panel`).
   final String clientId;
 
-  /// Custom URL scheme registered in AndroidManifest (appAuthRedirectScheme) and Info.plist.
+  /// Not used by the in-app password login. Kept only because the admin panel config passes it.
   final String redirectScheme;
 
-  /// Only for local development against http://localhost (Android AppAuth refuses http otherwise).
+  /// Only for local development against http://localhost (plain-http OIDC issuer / API).
   /// Off by default; enable explicitly with `--dart-define=ALLOW_INSECURE_HTTP=true`.
   final bool allowInsecureHttp;
 
   /// `app` of the push device token (`passenger`, `driver`, `admin`) — from the client id.
   String get deviceTokenApp => clientId.split('-').first;
-
-  String get redirectUrl => '$redirectScheme:/oauthredirect';
-  String get postLogoutRedirectUrl => '$redirectScheme:/logout';
 
   /// OIDC scopes requested at login. `offline_access` is intentionally not requested:
   /// sessions are bounded by the realm's SSO session lifetime.

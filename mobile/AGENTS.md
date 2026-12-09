@@ -13,7 +13,7 @@ dart format --set-exit-if-changed . && flutter analyze
 
 ## Wersje (SPRAWDZAJ API, nie zgaduj z pamięci)
 
-Flutter 3.47.1 / Dart 3.13 · flutter_riverpod 3.4 · go_router 18 · dio 5.11 · flutter_appauth 12.1 · flutter_secure_storage 11.2 · flutter_map 8.3 · latlong2 0.10 · geolocator 14.1 · url_launcher 6.3 · web_socket_channel 3.0 · flutter_stripe 14.1 · firebase_messaging 16.7 · sentry_flutter 10.0
+Flutter 3.47.1 / Dart 3.13 · flutter_riverpod 3.4 · go_router 18 · dio 5.11 · flutter_secure_storage 11.2 · flutter_map 8.3 · latlong2 0.10 · geolocator 14.1 · url_launcher 6.3 · web_socket_channel 3.0 · flutter_stripe 14.1 · firebase_messaging 16.7 · sentry_flutter 10.0
 
 Riverpod 3: `Notifier`/`AsyncNotifier` + `NotifierProvider`/`AsyncNotifierProvider`; jeden typ `Ref`; `AsyncValue.value` zwraca `null` zamiast rzucać; `StateProvider`/`StateNotifierProvider` tylko z `package:flutter_riverpod/legacy.dart` — NIE używaj ich w nowym kodzie. Bez code-gen (`riverpod_generator`) — piszemy providery ręcznie.
 
@@ -35,7 +35,8 @@ Riverpod 3: `Notifier`/`AsyncNotifier` + `NotifierProvider`/`AsyncNotifierProvid
 - Mapa: tylko `PodwozkaMap` z `core` (flutter_map + kafelki OSM, bez klucza). Atrybucja „OpenStreetMap” musi być widoczna; User-Agent = identyfikator aplikacji (robi to `mapTilesProvider`). Na produkcję inny serwer kafelków: `--dart-define=MAP_TILE_URL=...`. Trasa z API (`route_polyline`) → `decodePolyline`; bez trasy mapa rysuje linię przerywaną. Klucz Google (Places/Routes) jest tylko w backendzie — NIGDY w aplikacji.
 - Stripe: `Stripe.publishableKey` z `GET /config`; PaymentSheet dostaje `client_secret` z `POST /rides`. Aplikacja NIE ustala, czy płatność się udała — czeka na `ride.payment` z WebSocket / stan z `GET /rides/{id}`.
 - Push (FCM): wszystko przez `PushService` z `core` (rejestracja po zalogowaniu i przy `onTokenRefresh`, wyrejestrowanie w `AuthController.logout` przed usunięciem tokenów). Firebase tylko za `PushMessaging` (`pushMessagingProvider`, w testach fake). `google-services.json` nigdy w repo; plugin Gradle stosowany tylko, gdy plik istnieje.
-- Lokalny dev po http (emulator, `adb reverse`): `flutter run --dart-define=ALLOW_INSECURE_HTTP=true` — domyślnie http jest wyłączone (`AppConfig.allowInsecureHttp`).
+- Logowanie w aplikacji: pasażer i kierowca mają własne ekrany logowania i rejestracji (`CredentialsLoginScreen`, `RegisterScreen`, routing `/register` w `createAuthRouter(register: ...)`). Logowanie = OAuth password grant do Keycloaka (`PasswordOidcClient` → `{issuer}/protocol/openid-connect/token`, klienci `passenger-app`/`driver-app` z `directAccessGrantsEnabled`), rejestracja = `AuthApi.register` (`POST /api/v1/auth/register`, anonimowe — `skipAuth`), potem automatyczne logowanie tym samym hasłem. `AuthService.loginWithPassword` wymaga `CredentialsOidcClient`; panel admina zostaje przy `OidcClient.login()` (przeglądarka, `WebOidcClient`) i `LoginScreen`. Nie ustawiaj `AsyncLoading` w `AuthController` podczas logowania hasłem (router zamieniłby formularz na splash).
+- Lokalny dev po http (emulator, `adb reverse`): `flutter run --dart-define=ALLOW_INSECURE_HTTP=true` — domyślnie http jest wyłączone (`AppConfig.allowInsecureHttp`); `PasswordOidcClient` nie wyśle hasła po http bez tej flagi. Konta testowe: `pasazer@podwozka.test` / `Test1234!`, `kierowca@podwozka.test`; nowe konto założysz na ekranie „Załóż konto”.
 - Teksty UI po polsku; formaty dat `pl_PL`.
 
 ## Testy

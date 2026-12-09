@@ -1,8 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_appauth/flutter_appauth.dart';
-
-import '../config/app_config.dart';
 import 'auth_tokens.dart';
 import 'token_storage.dart';
 
@@ -24,83 +21,14 @@ abstract interface class OidcClient {
   Future<void> endSession(String? idToken);
 }
 
-/// Mobile implementation (Android/iOS) using AppAuth — system browser + PKCE.
-class AppAuthOidcClient implements OidcClient {
-  AppAuthOidcClient(this._config, {FlutterAppAuth? appAuth})
-    : _appAuth = appAuth ?? const FlutterAppAuth();
+/// An [OidcClient] that can sign the user in with e-mail and password inside the app
+/// (OAuth password grant), e.g. [PasswordOidcClient]. The browser-based clients (admin
+/// panel) do not implement it and keep the no-argument [OidcClient.login].
+abstract interface class CredentialsOidcClient implements OidcClient {
+  Future<AuthTokens> loginWithPassword({required String username, required String password});
 
-  final AppConfig _config;
-  final FlutterAppAuth _appAuth;
-
-  @override
-  Future<AuthTokens> login() async {
-    try {
-      final response = await _appAuth.authorizeAndExchangeCode(
-        AuthorizationTokenRequest(
-          _config.clientId,
-          _config.redirectUrl,
-          issuer: _config.oidcIssuer,
-          scopes: _config.scopes,
-          allowInsecureConnections: _config.allowInsecureHttp,
-          additionalParameters: const {'ui_locales': 'pl'},
-        ),
-      );
-      return _toTokens(response);
-    } on FlutterAppAuthUserCancelledException {
-      throw const LoginCancelledException();
-    }
-  }
-
-  @override
-  Future<AuthTokens> refresh(String refreshToken) async {
-    try {
-      final response = await _appAuth.token(
-        TokenRequest(
-          _config.clientId,
-          _config.redirectUrl,
-          issuer: _config.oidcIssuer,
-          refreshToken: refreshToken,
-          scopes: _config.scopes,
-          allowInsecureConnections: _config.allowInsecureHttp,
-        ),
-      );
-      return _toTokens(response);
-    } on FlutterAppAuthPlatformException catch (e) {
-      // invalid_grant = refresh token expired or revoked (logout elsewhere, password change).
-      // Other errors (e.g. no network) are rethrown so the user is NOT logged out offline.
-      if (e.platformErrorDetails.error == 'invalid_grant') {
-        throw const SessionExpiredException();
-      }
-      rethrow;
-    }
-  }
-
-  @override
-  Future<void> endSession(String? idToken) async {
-    if (idToken == null) return;
-    await _appAuth.endSession(
-      EndSessionRequest(
-        idTokenHint: idToken,
-        postLogoutRedirectUrl: _config.postLogoutRedirectUrl,
-        issuer: _config.oidcIssuer,
-        allowInsecureConnections: _config.allowInsecureHttp,
-      ),
-    );
-  }
-
-  AuthTokens _toTokens(TokenResponse response) {
-    final accessToken = response.accessToken;
-    if (accessToken == null) {
-      throw StateError('Keycloak returned no access token');
-    }
-    return AuthTokens(
-      accessToken: accessToken,
-      accessTokenExpiry:
-          response.accessTokenExpirationDateTime ?? DateTime.now().add(const Duration(minutes: 5)),
-      refreshToken: response.refreshToken,
-      idToken: response.idToken,
-    );
-  }
+  /// Ends the Keycloak session of [refreshToken] (best effort, no browser involved).
+  Future<void> revokeSession(String? refreshToken);
 }
 
 /// Owns the session: login, logout, and a valid access token on demand.
@@ -140,8 +68,20 @@ class AuthService {
     return _tokens;
   }
 
-  Future<AuthTokens> login() async {
-    final tokens = await _oidc.login();
+  Future<AuthTokens> login() => _finishLogin(_oidc.login());
+
+  /// Signs in with e-mail and password (in-app login). Needs an [OidcClient] that implements
+  /// [CredentialsOidcClient]; the failures are the typed exceptions of `login_exceptions.dart`.
+  Future<AuthTokens> loginWithPassword({required String username, required String password}) {
+    final oidc = _oidc;
+    if (oidc is! CredentialsOidcClient) {
+      throw UnsupportedError('This OIDC client has no password login');
+    }
+    return _finishLogin(oidc.loginWithPassword(username: username, password: password));
+  }
+
+  Future<AuthTokens> _finishLogin(Future<AuthTokens> request) async {
+    final tokens = await request;
     _epoch++;
     _refreshInFlight = null;
     await _save(tokens);
@@ -191,10 +131,15 @@ class AuthService {
   }
 
   Future<void> logout() async {
-    final idToken = _tokens?.idToken;
+    final current = await currentTokens();
     await _expire();
     try {
-      await _oidc.endSession(idToken);
+      final oidc = _oidc;
+      if (oidc is CredentialsOidcClient) {
+        await oidc.revokeSession(current?.refreshToken);
+      } else {
+        await oidc.endSession(current?.idToken);
+      }
     } on Object {
       // Local logout already happened; ending the Keycloak SSO session is best-effort.
     }

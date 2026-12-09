@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers.dart';
+import 'auth_layout.dart';
 import 'components/messages.dart';
 import 'tokens.dart';
 
-/// Shared login screen: opens Keycloak in the system browser (PKCE).
+/// Browser login (Authorization Code + PKCE) — used by the admin panel. The passenger and
+/// driver apps use [CredentialsLoginScreen] instead.
 /// Registration and password reset happen on the Keycloak page.
 class LoginScreen extends ConsumerWidget {
   const LoginScreen({required this.title, required this.subtitle, super.key});
@@ -32,35 +34,7 @@ class LoginScreen extends ConsumerWidget {
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 120,
-                          height: 120,
-                          decoration: BoxDecoration(
-                            color: scheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(36),
-                          ),
-                          child: Icon(
-                            Icons.local_taxi_rounded,
-                            size: 72,
-                            color: scheme.onPrimaryContainer,
-                          ),
-                        ),
-                        const SizedBox(height: Space.md),
-                        Text(
-                          title,
-                          style: theme.textTheme.headlineLarge,
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: Space.md),
-                        Text(
-                          subtitle,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
+                      children: [AuthHero(title: title, subtitle: subtitle)],
                     ),
                   ),
                   if (auth.hasError) ...[

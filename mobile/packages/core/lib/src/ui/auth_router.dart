@@ -9,9 +9,11 @@ import '../providers.dart';
 abstract final class AuthRoutes {
   static const splash = '/';
   static const login = '/login';
+  static const register = '/register';
 }
 
-/// GoRouter that keeps signed-out users on the login screen and signed-in users away from it.
+/// GoRouter that keeps signed-out users on the login screen (or [register], when given) and
+/// signed-in users away from them.
 ///
 /// ```dart
 /// final routerProvider = Provider<GoRouter>((ref) => createAuthRouter(
@@ -24,6 +26,7 @@ abstract final class AuthRoutes {
 GoRouter createAuthRouter(
   Ref ref, {
   required Widget login,
+  Widget? register,
   required String homePath,
   required List<RouteBase> routes,
 }) {
@@ -35,11 +38,16 @@ GoRouter createAuthRouter(
   final router = GoRouter(
     initialLocation: AuthRoutes.splash,
     refreshListenable: authState,
-    redirect: (context, state) =>
-        authRedirect(auth: authState.value, location: state.matchedLocation, homePath: homePath),
+    redirect: (context, state) => authRedirect(
+      auth: authState.value,
+      location: state.matchedLocation,
+      homePath: homePath,
+      publicPaths: {AuthRoutes.login, if (register != null) AuthRoutes.register},
+    ),
     routes: [
       GoRoute(path: AuthRoutes.splash, builder: (_, _) => const SplashScreen()),
       GoRoute(path: AuthRoutes.login, builder: (_, _) => login),
+      if (register != null) GoRoute(path: AuthRoutes.register, builder: (_, _) => register),
       ...routes,
     ],
   );
@@ -47,19 +55,23 @@ GoRouter createAuthRouter(
   return router;
 }
 
-/// Pure redirect logic (unit-tested).
+/// Pure redirect logic (unit-tested). [publicPaths] = screens open to signed-out users
+/// (login, and register in the mobile apps); signed-in users are moved off them.
 String? authRedirect({
   required AsyncValue<AuthTokens?> auth,
   required String location,
   required String homePath,
+  Set<String> publicPaths = const {AuthRoutes.login},
 }) {
+  final isPublic = publicPaths.contains(location);
   if (!auth.hasValue) {
     // Still restoring the session from secure storage (or it failed) — wait on the splash.
-    return auth.hasError ? AuthRoutes.login : AuthRoutes.splash;
+    if (auth.hasError) return isPublic ? null : AuthRoutes.login;
+    return AuthRoutes.splash;
   }
   final signedIn = auth.value != null;
-  if (!signedIn) return location == AuthRoutes.login ? null : AuthRoutes.login;
-  if (location == AuthRoutes.login || location == AuthRoutes.splash) return homePath;
+  if (!signedIn) return isPublic ? null : AuthRoutes.login;
+  if (isPublic || location == AuthRoutes.splash) return homePath;
   return null;
 }
 
