@@ -528,6 +528,10 @@ var backendEnv = [
   { name: 'KEYCLOAK_BACKEND_CLIENT_SECRET', secretRef: 'keycloak-backend-secret' }
   { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection' }
   { name: 'CORS_ORIGINS', value: '["${adminPanelUrl}"]' }
+  // uvicorn (--proxy-headers) trusts X-Forwarded-For only from these peers. Behind ACA the peer is
+  // the Envoy ingress, so without this every client shares one IP (per-IP rate limits hit everyone).
+  // Safe: the ingress is the only way into ca-api and it sets X-Forwarded-For itself.
+  { name: 'FORWARDED_ALLOW_IPS', value: '*' }
   { name: 'NOMINATIM_USER_AGENT', value: 'Podwozka-staging/1.0' }
 ]
 
