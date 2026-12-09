@@ -48,7 +48,7 @@ Future<void> fillValid(WidgetTester tester, {String password = 'Haslo1234'}) asy
   await tester.enterText(input('Imię'), ' Anna ');
   await tester.enterText(input('Nazwisko'), 'Nowak');
   await tester.enterText(input('E-mail'), ' Anna@Example.pl ');
-  await tester.enterText(input('Telefon (opcjonalnie)'), '+48 600 100 200');
+  await tester.enterText(input('Telefon'), '+48 600 100 200');
   await tester.enterText(input('Hasło'), password);
   await tester.enterText(input('Powtórz hasło'), password);
 }
@@ -64,14 +64,7 @@ void main() {
     testWidgets('shows every field and the link back to login', (tester) async {
       await pumpRegister(tester);
 
-      for (final label in [
-        'Imię',
-        'Nazwisko',
-        'E-mail',
-        'Telefon (opcjonalnie)',
-        'Hasło',
-        'Powtórz hasło',
-      ]) {
+      for (final label in ['Imię', 'Nazwisko', 'E-mail', 'Telefon', 'Hasło', 'Powtórz hasło']) {
         expect(find.widgetWithText(PodwozkaTextField, label), findsOneWidget, reason: label);
       }
       expect(find.text('Masz już konto? Zaloguj się'), findsOneWidget);
@@ -83,7 +76,7 @@ void main() {
       await tester.enterText(input('E-mail'), 'anna@x.pl');
       await tester.enterText(input('Hasło'), 'abcdefgh');
       await tester.enterText(input('Powtórz hasło'), 'inne');
-      await tester.enterText(input('Telefon (opcjonalnie)'), '12');
+      await tester.enterText(input('Telefon'), '12');
       await submit(tester);
 
       expect(find.text('Podaj imię.'), findsOneWidget);
@@ -118,19 +111,31 @@ void main() {
       expect(request.options.headers.containsKey('Authorization'), isFalse);
       expect(request.body, contains('"email":"Anna@Example.pl"'));
       expect(request.body, contains('"first_name":"Anna"'));
-      expect(request.body, contains('"phone":"+48 600 100 200"'));
+      expect(request.body, contains('"phone":"+48600100200"'));
       expect(auth.calls, [('Anna@Example.pl', 'Haslo1234')]);
       expect(find.byType(InlineMessage), findsNothing);
     });
 
-    testWidgets('an empty phone is not sent', (tester) async {
+    testWidgets('an empty phone is rejected and nothing is sent', (tester) async {
       final (:auth, :http) = await pumpRegister(tester);
 
       await fillValid(tester);
-      await tester.enterText(input('Telefon (opcjonalnie)'), '');
+      await tester.enterText(input('Telefon'), '');
       await submit(tester);
 
-      expect(http.requests.single.body, isNot(contains('phone')));
+      expect(find.text('Podaj numer telefonu.'), findsOneWidget);
+      expect(http.requests, isEmpty);
+      expect(auth.calls, isEmpty);
+    });
+
+    testWidgets('a bare 9-digit phone is sent normalised to E.164', (tester) async {
+      final (:auth, :http) = await pumpRegister(tester);
+
+      await fillValid(tester);
+      await tester.enterText(input('Telefon'), '600 100 200');
+      await submit(tester);
+
+      expect(http.requests.single.body, contains('"phone":"+48600100200"'));
       expect(auth.calls, hasLength(1));
     });
 

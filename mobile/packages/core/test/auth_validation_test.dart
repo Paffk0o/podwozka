@@ -50,15 +50,6 @@ void main() {
       expect(validatePersonName('Anna', label: 'imię'), isNull);
     });
 
-    test('phone is optional but must match the backend pattern', () {
-      expect(validateOptionalPhone(''), isNull);
-      expect(validateOptionalPhone('+48 600 100 200'), isNull);
-      expect(validateOptionalPhone('600100200'), isNull);
-      expect(validateOptionalPhone('12345'), isNotNull);
-      expect(validateOptionalPhone('600-100-200'), isNotNull);
-      expect(validateOptionalPhone('+1234567890123456'), isNotNull);
-    });
-
     test('login only asks for a password', () {
       expect(validateLoginPassword(''), isNotNull);
       expect(validateLoginPassword('x'), isNull);
@@ -137,6 +128,7 @@ void main() {
             password: 'Haslo1234',
             firstName: 'Anna',
             lastName: 'Nowak',
+            phone: '+48600100200',
           ),
         );
 

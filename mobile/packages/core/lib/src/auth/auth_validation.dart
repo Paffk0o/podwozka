@@ -2,7 +2,6 @@
 /// (`RegisterRequest`) so the user sees the problem before the request; the backend stays
 /// the authority. Each returns a Polish message or null.
 final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-final _registrationPhonePattern = RegExp(r'^\+?[0-9 ]{9,15}$');
 
 String? validateEmail(String? value) {
   final text = value?.trim() ?? '';
@@ -40,13 +39,4 @@ String? validatePersonName(String? value, {required String label}) {
   if (text.isEmpty) return 'Podaj $label.';
   if (text.length > 100) return '$label może mieć najwyżej 100 znaków.';
   return null;
-}
-
-/// Optional phone (empty is fine): `+` and 9–15 digits/spaces, as the backend expects.
-String? validateOptionalPhone(String? value) {
-  final text = value?.trim() ?? '';
-  if (text.isEmpty) return null;
-  return _registrationPhonePattern.hasMatch(text)
-      ? null
-      : 'Podaj poprawny numer, np. +48 600 100 200.';
 }

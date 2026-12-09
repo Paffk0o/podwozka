@@ -7,6 +7,7 @@ import '../api/me.dart';
 import '../auth/auth_validation.dart';
 import '../auth/login_exceptions.dart';
 import '../auth/registration.dart';
+import '../profile/profile_validation.dart';
 import '../providers.dart';
 import 'auth_layout.dart';
 import 'auth_router.dart';
@@ -56,7 +57,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     if (_busy || !_formKey.currentState!.validate()) return;
     final email = _email.text.trim();
     final password = _password.text;
-    final phone = _phone.text.trim();
+    final phone = normalizePhone(_phone.text)!; // validated by the form
     setState(() {
       _busy = true;
       _error = null;
@@ -69,7 +70,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           password: password,
           firstName: _firstName.text.trim(),
           lastName: _lastName.text.trim(),
-          phone: phone.isEmpty ? null : phone,
+          phone: phone,
         ),
       );
     } on Object catch (e) {
@@ -142,13 +143,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               const SizedBox(height: Space.md),
               PodwozkaTextField(
                 controller: _phone,
-                label: 'Telefon (opcjonalnie)',
-                hint: '+48 600 100 200',
+                label: 'Telefon',
+                hint: '600 100 200',
+                prefixText: '+48 ',
+                helper: 'Kierowca zadzwoni, jeśli nie znajdzie adresu.',
                 enabled: !_busy,
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.telephoneNumber],
-                validator: validateOptionalPhone,
+                validator: validatePhone,
               ),
               const SizedBox(height: Space.md),
               PodwozkaTextField(
