@@ -73,7 +73,8 @@ class KeycloakAdmin:
         phone: str | None = None,
     ) -> str:
         """Creates an enabled user with a permanent password (e-mail marked as verified:
-        no verification e-mail, by design) and returns the new user id. Never logs or echoes the password."""
+        no verification e-mail, by design) and returns the new user id.
+        Never logs or echoes the password."""
         payload: dict[str, Any] = {
             "username": email,
             "email": email,

@@ -3957,6 +3957,7 @@
         "properties": {
           "email": {
             "type": "string",
+            "maxLength": 254,
             "format": "email",
             "title": "Email",
             "description": "Adres e-mail (login); zapisywany małymi literami"
