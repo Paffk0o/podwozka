@@ -97,6 +97,8 @@ Bez kluczy Google adresy idą przez Nominatim, a wycena liczy trasę po prostej.
 
 Reset do stanu „po sklonowaniu” (baza, realm, pliki): `docker compose down -v`.
 
+**Zmiana realmu na istniejącym lokalnym Keycloaku.** Realm jest importowany tylko przy pierwszym starcie (`--import-realm`, IGNORE_EXISTING), więc po `git pull` ze zmianą `infra/keycloak/realm-podwozka.json` (np. logowanie w aplikacji: `directAccessGrantsEnabled` dla `passenger-app` i `driver-app`) działający stos jej nie zobaczy. Zalecany sposób, bez utraty danych: `KEYCLOAK_URL=http://localhost:8080 KEYCLOAK_ADMIN_PASSWORD=admin python infra/keycloak/sync_mobile_clients.py`. Ostateczność (**destrukcyjna**): `docker compose down -v` usuwa wszystkie wolumeny, także bazę aplikacji i `podwozka_test` (Keycloak dzieli kontener Postgresa `db`, osobnego wolumenu Keycloaka nie ma). Konta tworzone przez `POST /api/v1/auth/register` mają `emailVerified=true`, więc `verifyEmail: true` w lokalnym realmie nie blokuje logowania hasłem; konta założone ręcznie w konsoli muszą mieć zweryfikowany e-mail.
+
 ### Konta testowe (tylko lokalnie)
 
 Użytkownicy testowi w realmie `podwozka` (hasło dla wszystkich: `Test1234!`):
@@ -346,6 +348,16 @@ KEYCLOAK_URL="$(azd env get-value KEYCLOAK_URL)" ADMIN_PANEL_URL="$(azd env get-
 Na stagingu publiczny adres Keycloaka nie obsługuje realmu `master` ani `/admin` (sidecar `edge`), więc skrypt uruchamiaj w oknie „break-glass” (sekcja „Keycloak: konsola administracyjna” niżej), z tym samym `KEYCLOAK_URL`; bez tego kończy się błędem `HTTP 404` z podpowiedzią.
 
 Skrypt trzeba uruchomić ponownie tylko wtedy, gdy zmieni się adres panelu (nowe środowisko ACA) albo realm zostanie zaimportowany od nowa z innym `ADMIN_PANEL_URL`. Nie jest hookiem `postdeploy`, bo wymagałby hasła admina realmu `master` w GitHub Actions — adres panelu jest stały, więc wystarcza jedno uruchomienie z laptopa. Na nowym środowisku (`azd up` od zera) nie jest potrzebny: realm importuje się już z właściwym `ADMIN_PANEL_URL`.
+
+### Logowanie w aplikacji (hasło wprost do Keycloaka)
+
+Aplikacje pasażera i kierowcy logują formularzem w aplikacji (OAuth password grant na `/realms/podwozka/protocol/openid-connect/token`), a konta zakłada backend (`POST /api/v1/auth/register`, konto serwisowe `podwozka-backend`). Klienci `passenger-app` i `driver-app` mają więc `directAccessGrantsEnabled: true` (`admin-panel` nadal tylko przeglądarka + PKCE). Realm stagingu był zaimportowany wcześniej (IGNORE_EXISTING), więc flagę trzeba ustawić jednorazowo przez Admin API, w oknie „break-glass” (sekcja niżej), tak samo jak `sync_admin_panel_client.py`:
+
+```bash
+KEYCLOAK_URL="$(azd env get-value KEYCLOAK_URL)" KEYCLOAK_ADMIN_PASSWORD="$(azd env config get infra.parameters.keycloakAdminPassword)" python infra/keycloak/sync_mobile_clients.py
+```
+
+Skrypt jest idempotentny i zmienia tylko tę flagę. Na nowym środowisku (`azd up` od zera) nie jest potrzebny — realm importuje się już z flagą. Backend za ingressem ACA dostaje `FORWARDED_ALLOW_IPS=*` (Bicep), żeby limit rejestracji liczył prawdziwe adresy klientów z `X-Forwarded-For`.
 
 ### Keycloak: konsola administracyjna
 

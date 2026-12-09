@@ -24,24 +24,15 @@ Standard library only (runs anywhere Python 3 does: laptop, GitHub Actions, azd 
 Exit code 0 = client already correct or updated; 1 = error.
 """
 
-import json
 import os
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
-from collections.abc import Callable
 from typing import Any
+
+from keycloak_admin import SyncError, Transport, admin_login, http_transport, update_client
 
 CLIENT_ID = "admin-panel"
 LOGOUT_ATTRIBUTE = "post.logout.redirect.uris"
-
-# (method, url, headers, body) -> (status, parsed JSON body or None)
-Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, Any]]
-
-
-class SyncError(Exception):
-    pass
 
 
 def panel_settings(panel_url: str) -> dict[str, Any]:
@@ -76,22 +67,6 @@ def apply_settings(client: dict[str, Any], settings: dict[str, Any]) -> dict[str
     }
 
 
-def http_transport(
-    method: str, url: str, headers: dict[str, str], body: bytes | None
-) -> tuple[int, Any]:
-    if not url.startswith(("http://", "https://")):
-        raise SyncError(f"refusing non-HTTP URL {url!r}")
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)  # noqa: S310
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-            raw = response.read()
-            return response.status, json.loads(raw) if raw else None
-    except urllib.error.HTTPError as error:
-        return error.code, None
-    except urllib.error.URLError as error:
-        raise SyncError(f"{method} {url}: {error.reason}") from error
-
-
 def sync(
     *,
     keycloak_url: str,
@@ -105,48 +80,10 @@ def sync(
     settings = panel_settings(panel_url)
     base = keycloak_url.rstrip("/")
 
-    form = urllib.parse.urlencode(
-        {
-            "grant_type": "password",
-            "client_id": "admin-cli",
-            "username": admin_user,
-            "password": admin_password,
-        }
-    ).encode()
-    status, token = transport(
-        "POST",
-        f"{base}/realms/master/protocol/openid-connect/token",
-        {"Content-Type": "application/x-www-form-urlencoded"},
-        form,
+    auth = admin_login(transport, base, admin_user, admin_password)
+    return update_client(
+        transport, base, auth, realm, CLIENT_ID, lambda client: apply_settings(client, settings)
     )
-    if status == 404:
-        raise SyncError(
-            "the master realm is not reachable at KEYCLOAK_URL (HTTP 404): on staging the edge "
-            "proxy blocks /realms/master and /admin publicly. Open the break-glass window first "
-            "(README, 'Keycloak: konsola administracyjna') or use kcadm.sh via az containerapp exec"
-        )
-    if status != 200 or not isinstance(token, dict) or "access_token" not in token:
-        raise SyncError(f"admin login failed (HTTP {status}): check KEYCLOAK_ADMIN_* variables")
-    auth = {"Authorization": f"Bearer {token['access_token']}"}
-
-    clients_url = f"{base}/admin/realms/{urllib.parse.quote(realm)}/clients"
-    status, found = transport("GET", f"{clients_url}?clientId={CLIENT_ID}", auth, None)
-    if status != 200 or not isinstance(found, list) or len(found) != 1:
-        raise SyncError(f"client {CLIENT_ID} not found in realm {realm} (HTTP {status})")
-    client = found[0]
-
-    updated = apply_settings(client, settings)
-    if updated is None:
-        return False
-    status, _ = transport(
-        "PUT",
-        f"{clients_url}/{client['id']}",
-        {**auth, "Content-Type": "application/json"},
-        json.dumps(updated).encode(),
-    )
-    if status != 204:
-        raise SyncError(f"updating client {CLIENT_ID} failed (HTTP {status})")
-    return True
 
 
 def main() -> int:
