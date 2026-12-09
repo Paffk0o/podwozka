@@ -136,3 +136,14 @@ async def test_keycloak_create_user_maps_status_codes(
 async def test_keycloak_create_user_fails_without_location_header() -> None:
     with pytest.raises(IdentityAdminError):
         await _admin(_handler(httpx.Response(201), [])).create_user("a@b.pl", "x1x1x1x1", "J", "K")
+
+
+@pytest.mark.parametrize("email", ["jan@", "jan@gmina", "jan kowalski@gmina.pl", "a@b@c.pl"])
+def test_schema_rejects_malformed_email_with_polish_message(email: str) -> None:
+    with pytest.raises(ValidationError, match="Nieprawidłowy adres e-mail"):
+        RegisterRequest(**{**VALID, "email": email})
+
+
+def test_schema_accepts_demo_domain_reserved_for_testing() -> None:
+    # *.test is used by the demo accounts; EmailStr would reject it as a special-use domain.
+    assert RegisterRequest(**{**VALID, "email": "nowy@podwozka.test"}).email == "nowy@podwozka.test"
