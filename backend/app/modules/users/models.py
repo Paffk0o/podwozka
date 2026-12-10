@@ -24,6 +24,8 @@ class User(TimestampMixin, Base):
     full_name: Mapped[str | None] = mapped_column(String(200))
     phone: Mapped[str | None] = mapped_column(String(32))
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Informational only (which app created the account); never used for access decisions.
+    signup_app: Mapped[str | None] = mapped_column(String(16))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

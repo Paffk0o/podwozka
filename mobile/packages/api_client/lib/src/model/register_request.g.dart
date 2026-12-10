@@ -17,6 +17,8 @@ abstract class _$RegisterRequestCWProxy {
 
   RegisterRequest phone(String phone);
 
+  RegisterRequest signupApp(RegisterRequestSignupAppEnum? signupApp);
+
   /// Creates a new instance with the provided field values.
   /// Omitted fields keep their values; explicit `null` clears nullable fields.
   /// The public API rejects `null` for non-nullable fields. To update a single field use `RegisterRequest(...).copyWith.fieldName(value)`.
@@ -31,6 +33,7 @@ abstract class _$RegisterRequestCWProxy {
     String firstName,
     String lastName,
     String phone,
+    RegisterRequestSignupAppEnum? signupApp,
   });
 }
 
@@ -56,6 +59,10 @@ class _$RegisterRequestCWProxyImpl implements _$RegisterRequestCWProxy {
   @override
   RegisterRequest phone(String phone) => call(phone: phone);
 
+  @override
+  RegisterRequest signupApp(RegisterRequestSignupAppEnum? signupApp) =>
+      call(signupApp: signupApp);
+
   /// Creates a new instance with the provided field values.
   /// Omitted fields keep their values; explicit `null` clears nullable fields.
   /// The public API rejects `null` for non-nullable fields. To update a single field use `RegisterRequest(...).copyWith.fieldName(value)`.
@@ -71,6 +78,7 @@ class _$RegisterRequestCWProxyImpl implements _$RegisterRequestCWProxy {
     Object? firstName = const $CopyWithPlaceholder(),
     Object? lastName = const $CopyWithPlaceholder(),
     Object? phone = const $CopyWithPlaceholder(),
+    Object? signupApp = const $CopyWithPlaceholder(),
   }) {
     return RegisterRequest(
       email: email == const $CopyWithPlaceholder() || email == null
@@ -93,6 +101,10 @@ class _$RegisterRequestCWProxyImpl implements _$RegisterRequestCWProxy {
           ? _value.phone
           // ignore: cast_nullable_to_non_nullable
           : phone as String,
+      signupApp: signupApp == const $CopyWithPlaceholder()
+          ? _value.signupApp
+          // ignore: cast_nullable_to_non_nullable
+          : signupApp as RegisterRequestSignupAppEnum?,
     );
   }
 }
@@ -109,26 +121,40 @@ extension $RegisterRequestCopyWith on RegisterRequest {
 // **************************************************************************
 
 RegisterRequest _$RegisterRequestFromJson(Map<String, dynamic> json) =>
-    $checkedCreate('RegisterRequest', json, ($checkedConvert) {
-      $checkKeys(
-        json,
-        requiredKeys: const [
-          'email',
-          'password',
-          'first_name',
-          'last_name',
-          'phone',
-        ],
-      );
-      final val = RegisterRequest(
-        email: $checkedConvert('email', (v) => v as String),
-        password: $checkedConvert('password', (v) => v as String),
-        firstName: $checkedConvert('first_name', (v) => v as String),
-        lastName: $checkedConvert('last_name', (v) => v as String),
-        phone: $checkedConvert('phone', (v) => v as String),
-      );
-      return val;
-    }, fieldKeyMap: const {'firstName': 'first_name', 'lastName': 'last_name'});
+    $checkedCreate(
+      'RegisterRequest',
+      json,
+      ($checkedConvert) {
+        $checkKeys(
+          json,
+          requiredKeys: const [
+            'email',
+            'password',
+            'first_name',
+            'last_name',
+            'phone',
+          ],
+        );
+        final val = RegisterRequest(
+          email: $checkedConvert('email', (v) => v as String),
+          password: $checkedConvert('password', (v) => v as String),
+          firstName: $checkedConvert('first_name', (v) => v as String),
+          lastName: $checkedConvert('last_name', (v) => v as String),
+          phone: $checkedConvert('phone', (v) => v as String),
+          signupApp: $checkedConvert(
+            'signup_app',
+            (v) =>
+                $enumDecodeNullable(_$RegisterRequestSignupAppEnumEnumMap, v),
+          ),
+        );
+        return val;
+      },
+      fieldKeyMap: const {
+        'firstName': 'first_name',
+        'lastName': 'last_name',
+        'signupApp': 'signup_app',
+      },
+    );
 
 Map<String, dynamic> _$RegisterRequestToJson(RegisterRequest instance) =>
     <String, dynamic>{
@@ -137,4 +163,10 @@ Map<String, dynamic> _$RegisterRequestToJson(RegisterRequest instance) =>
       'first_name': instance.firstName,
       'last_name': instance.lastName,
       'phone': instance.phone,
+      'signup_app': ?_$RegisterRequestSignupAppEnumEnumMap[instance.signupApp],
     };
+
+const _$RegisterRequestSignupAppEnumEnumMap = {
+  RegisterRequestSignupAppEnum.passenger: 'passenger',
+  RegisterRequestSignupAppEnum.driver: 'driver',
+};

@@ -13,6 +13,7 @@ Name | Type | Description | Notes
 **firstName** | **String** |  | 
 **lastName** | **String** |  | 
 **phone** | **String** | Numer telefonu (wymagany), np. +48 600 100 200; zapisywany jako E.164 | 
+**signupApp** | **String** | Aplikacja, z której założono konto (informacja statystyczna). Nie nadaje żadnych ról ani uprawnień. | [optional] 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 
