@@ -135,6 +135,7 @@ void main() {
           overrides: [
             onboardingRepositoryProvider.overrideWithValue(repo),
             documentPickerProvider.overrideWithValue(picker),
+            todayProvider.overrideWithValue(today),
           ],
         );
         container.listen(onboardingProvider, (_, _) {});
@@ -152,7 +153,14 @@ void main() {
 
         for (final type in requiredDocuments) {
           expect(
-            await container.read(onboardingProvider.notifier).addDocument(type, PickSource.gallery),
+            await container
+                .read(onboardingProvider.notifier)
+                .addDocument(
+                  type,
+                  PickSource.gallery,
+                  expiresOn: expiryRuleFor(type) == ExpiryRule.none ? null : DateTime(2027, 5, 1),
+                  indefinite: type == DocumentType.drivingLicense,
+                ),
             isTrue,
           );
         }
@@ -172,7 +180,11 @@ void main() {
         expect(
           await container
               .read(onboardingProvider.notifier)
-              .addDocument(DocumentType.insuranceOc, PickSource.camera),
+              .addDocument(
+                DocumentType.insuranceOc,
+                PickSource.camera,
+                expiresOn: DateTime(2027, 1, 1),
+              ),
           isFalse,
         );
         expect(repo.uploads, isEmpty);
@@ -189,7 +201,11 @@ void main() {
 
         await container
             .read(onboardingProvider.notifier)
-            .addDocument(DocumentType.insuranceOc, PickSource.camera);
+            .addDocument(
+              DocumentType.insuranceOc,
+              PickSource.camera,
+              expiresOn: DateTime(2027, 1, 1),
+            );
 
         expect(state().uploads[DocumentType.insuranceOc]!.error, 'Brak połączenia z internetem.');
         expect(state().uploads.containsKey(DocumentType.drivingLicense), isFalse);

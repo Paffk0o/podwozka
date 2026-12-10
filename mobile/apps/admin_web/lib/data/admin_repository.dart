@@ -48,6 +48,7 @@ abstract interface class AdminRepository {
   Future<AdminDriver> approve(String userId);
   Future<AdminDriver> reject(String userId, String reason);
   Future<AdminDriver> suspend(String userId, String reason);
+  Future<AdminDriver> rejectDocument(String userId, String documentId, String reason);
 
   Future<RidePage> rides(RideFilter filter, {int offset = 0, int limit = 25});
 
@@ -87,6 +88,14 @@ class ApiAdminRepository implements AdminRepository {
     userId: userId,
     reasonRequest: ReasonRequest(reason: reason),
   )).data!;
+
+  @override
+  Future<AdminDriver> rejectDocument(String userId, String documentId, String reason) async =>
+      (await _api.adminRejectDocument(
+        userId: userId,
+        documentId: documentId,
+        reasonRequest: ReasonRequest(reason: reason),
+      )).data!;
 
   @override
   Future<RidePage> rides(RideFilter filter, {int offset = 0, int limit = 25}) async =>

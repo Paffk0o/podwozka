@@ -21,12 +21,16 @@ class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({
     required this.title,
     required this.subtitle,
+    required this.signupApp,
     this.submitLabel = 'Załóż konto',
     super.key,
   });
 
   final String title;
   final String subtitle;
+
+  /// The app the account is created from (statistics only; grants no roles).
+  final RegisterRequestSignupAppEnum signupApp;
   final String submitLabel;
 
   @override
@@ -71,6 +75,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           firstName: _firstName.text.trim(),
           lastName: _lastName.text.trim(),
           phone: phone,
+          signupApp: widget.signupApp,
         ),
       );
     } on Object catch (e) {

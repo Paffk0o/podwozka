@@ -108,6 +108,14 @@ void main() {
       expect(jsonEncode(adapter.bodies[4]), contains('Skargi'));
     });
 
+    test('rejecting one document posts the reason to that document', () async {
+      final result = await repository.rejectDocument('d1', 'doc7', 'Nieostre zdjęcie');
+      expect(result.userId, 'd1');
+      final request = adapter.requests.single;
+      expect('${request.method} ${request.path}', 'POST /admin/drivers/d1/documents/doc7/reject');
+      expect(jsonDecode(adapter.bodies.single! as String), {'reason': 'Nieostre zdjęcie'});
+    });
+
     test('rides: filters are sent, dates always in UTC (the API needs a timezone)', () async {
       final from = DateTime(2026, 12, 1);
       final to = DateTime(2026, 12, 3);

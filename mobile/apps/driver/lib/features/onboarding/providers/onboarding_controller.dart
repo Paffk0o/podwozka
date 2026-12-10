@@ -41,6 +41,58 @@ Map<DocumentType, DriverDocument> latestDocuments(DriverProfile? profile) {
   return result;
 }
 
+/// Whether the driver has to give the expiry date of a document.
+enum ExpiryRule {
+  /// No date asked for (registration certificate, photo).
+  none,
+
+  /// A date is mandatory (OC policy).
+  required,
+
+  /// A date, or „Bezterminowe” (driving licence).
+  requiredOrIndefinite,
+}
+
+ExpiryRule expiryRuleFor(DocumentType type) => switch (type) {
+  DocumentType.insuranceOc => ExpiryRule.required,
+  DocumentType.drivingLicense => ExpiryRule.requiredOrIndefinite,
+  _ => ExpiryRule.none,
+};
+
+/// Today's date (a provider so tests can pin it).
+final todayProvider = Provider<DateTime>((ref) => DateTime.now());
+
+DateTime _day(DateTime value) => DateTime.utc(value.year, value.month, value.day);
+
+/// Error for the expiry date of [type], or null. [indefinite] = „Bezterminowe”.
+String? validateExpiry(
+  DocumentType type,
+  DateTime? expiresOn,
+  DateTime today, {
+  bool indefinite = false,
+}) {
+  final rule = expiryRuleFor(type);
+  if (rule == ExpiryRule.none) return null;
+  if (expiresOn == null) {
+    return rule == ExpiryRule.requiredOrIndefinite && indefinite
+        ? null
+        : 'Podaj datę ważności dokumentu.';
+  }
+  if (_day(expiresOn).isBefore(_day(today))) return 'Data ważności nie może być z przeszłości.';
+  return null;
+}
+
+/// Label of the expiry on the document tile; null when there is nothing to say.
+String? expiryLabel(DriverDocument doc, DateTime today) {
+  final expiresOn = doc.expiresOn;
+  if (expiresOn == null) {
+    return doc.type == DocumentType.drivingLicense ? 'Bezterminowe' : null;
+  }
+  return classifyExpiry(expiresOn, today).state == ExpiryState.expired
+      ? 'Termin minął'
+      : 'Ważny do ${formatDate(expiresOn)}';
+}
+
 bool isDocumentDone(DriverDocument? doc) =>
     doc != null && (doc.status == DocumentStatus.uploaded || doc.status == DocumentStatus.accepted);
 
@@ -148,16 +200,45 @@ class OnboardingController extends AsyncNotifier<OnboardingState> {
     }
   }
 
-  /// Picks a photo and uploads it. Returns false when the user cancelled the picker.
-  Future<bool> addDocument(DocumentType type, PickSource source) async {
-    final picked = await ref.read(documentPickerProvider).pick(source);
+  /// Picks a photo or a PDF and uploads it with its expiry date ([indefinite] = „Bezterminowe”,
+  /// driving licence only). Returns false when the user cancelled the picker. Invalid input
+  /// (missing / past date, too large or not a PDF) is shown on the document, nothing is sent.
+  Future<bool> addDocument(
+    DocumentType type,
+    PickSource source, {
+    DateTime? expiresOn,
+    bool indefinite = false,
+  }) async {
+    final dateError = validateExpiry(
+      type,
+      expiresOn,
+      ref.read(todayProvider),
+      indefinite: indefinite,
+    );
+    if (dateError != null) {
+      _setUpload(type, DocumentUpload(error: dateError));
+      return true;
+    }
+    final PickedDocument? picked;
+    try {
+      picked = await ref.read(documentPickerProvider).pick(source);
+    } on InvalidDocumentException catch (e) {
+      _setUpload(type, DocumentUpload(error: e.message));
+      return true;
+    }
     if (picked == null) return false;
+    final fileError = validatePickedDocument(picked);
+    if (fileError != null) {
+      _setUpload(type, DocumentUpload(error: fileError));
+      return true;
+    }
     _setUpload(type, const DocumentUpload());
     try {
       await _repo.uploadDocument(
         type: type,
         bytes: picked.bytes,
         contentType: picked.contentType,
+        expiresOn: expiresOn == null ? null : _day(expiresOn),
         onProgress: (p) => _setUpload(type, DocumentUpload(progress: p)),
       );
       final profile = await _repo.myProfile();

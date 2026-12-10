@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
 import 'home_screen.dart';
@@ -19,6 +20,7 @@ final routerProvider = Provider<GoRouter>(
     register: const RegisterScreen(
       title: 'Załóż konto kierowcy',
       subtitle: 'Załóż konto, a potem uzupełnij dane pojazdu i zacznij woźić sąsiadów.',
+      signupApp: RegisterRequestSignupAppEnum.driver,
       submitLabel: 'Załóż konto kierowcy',
     ),
     homePath: Routes.home,

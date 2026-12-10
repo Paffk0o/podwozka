@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:podwozka_api/podwozka_api.dart';
@@ -5,16 +7,43 @@ import 'package:podwozka_core/podwozka_core.dart';
 
 import '../../ui/common.dart';
 import '../../ui/labels.dart';
-import '../../ui/link_opener.dart';
+import '../../ui/pdf_preview.dart';
 import '../regions/regions_providers.dart';
 import 'drivers_providers.dart';
 
 /// Driver applications: list with a status filter on the left, details on the right.
-class DriversScreen extends ConsumerWidget {
+/// Both refresh themselves every [driversPollIntervalProvider] (no spinner: the data on screen
+/// stays until the new data arrives, the selection and open dialogs are untouched).
+class DriversScreen extends ConsumerStatefulWidget {
   const DriversScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DriversScreen> createState() => _DriversScreenState();
+}
+
+class _DriversScreenState extends ConsumerState<DriversScreen> {
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _poll = Timer.periodic(ref.read(driversPollIntervalProvider), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  void _refresh() {
+    ref.invalidate(driversProvider);
+    final selected = ref.read(selectedDriverProvider);
+    if (selected != null) ref.invalidate(driverDetailProvider(selected));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final selected = ref.watch(selectedDriverProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -24,7 +53,7 @@ class DriversScreen extends ConsumerWidget {
           trailing: IconButton(
             tooltip: 'Odśwież',
             icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(driversProvider),
+            onPressed: _refresh,
           ),
         ),
         const Padding(
@@ -59,6 +88,7 @@ class _StatusFilter extends ConsumerWidget {
 
   static const _options = <(DriverStatus?, String)>[
     (DriverStatus.pending, 'Oczekujące'),
+    (DriverStatus.draft, 'W przygotowaniu'),
     (DriverStatus.approved, 'Zatwierdzeni'),
     (DriverStatus.rejected, 'Odrzuceni'),
     (DriverStatus.suspended, 'Zawieszeni'),
@@ -197,7 +227,12 @@ class DriverDetails extends ConsumerWidget {
             runSpacing: Space.md,
             children: [
               for (final document in driver.documents)
-                DocumentCard(userId: driver.userId, document: document),
+                DocumentCard(
+                  key: ValueKey(document.id),
+                  userId: driver.userId,
+                  document: document,
+                  canReject: canRejectDocument(driver.status, document.status),
+                ),
             ],
           ),
         ],
@@ -368,18 +403,55 @@ class _ReasonDialogState extends State<_ReasonDialog> {
   );
 }
 
-/// One document: type, status and an image preview through a short-lived SAS link.
-class DocumentCard extends ConsumerWidget {
-  const DocumentCard({required this.userId, required this.document, super.key});
+/// One document: type, status, expiry mark and a preview through a short-lived SAS link.
+/// For a document that can be judged it also offers „Odrzuć dokument” (with a reason).
+class DocumentCard extends ConsumerStatefulWidget {
+  const DocumentCard({
+    required this.userId,
+    required this.document,
+    this.canReject = false,
+    super.key,
+  });
 
   final String userId;
   final DriverDocument document;
+  final bool canReject;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DocumentCard> createState() => _DocumentCardState();
+}
+
+class _DocumentCardState extends ConsumerState<DocumentCard> {
+  bool _busy = false;
+
+  Future<void> _reject() async {
+    final reason = await _askReason(
+      context,
+      title: 'Odrzucić dokument „${documentTypeLabel(widget.document.type)}”?',
+      action: 'Odrzuć dokument',
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(driverActionsProvider)
+          .rejectDocument(widget.userId, widget.document.id, reason);
+      messenger.showSnackBar(const SnackBar(content: Text('Dokument odrzucony.')));
+    } on Object catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final document = widget.document;
     final uploaded = document.status != DocumentStatus.awaitingUpload;
-    final expires = document.expiresOn;
+    final expiry = documentExpiry(document, ref.watch(todayProvider));
+    final comment = document.reviewComment;
     return SizedBox(
       width: 260,
       child: Card(
@@ -390,7 +462,7 @@ class DocumentCard extends ConsumerWidget {
             SizedBox(
               height: 170,
               child: uploaded
-                  ? _DocumentPreview(userId: userId, document: document)
+                  ? _DocumentPreview(userId: widget.userId, document: document)
                   : ColoredBox(
                       color: theme.colorScheme.surfaceContainerHighest,
                       child: const Center(child: Text('Plik nie został wysłany')),
@@ -403,13 +475,57 @@ class DocumentCard extends ConsumerWidget {
                 children: [
                   Text(documentTypeLabel(document.type), style: theme.textTheme.titleSmall),
                   Text(documentStatusLabel(document.status)),
-                  if (expires != null) Text('Ważny do ${formatDayShort(expires)} ${expires.year}'),
+                  if (expiry != null) _ExpiryLine(text: expiry.text, tone: expiry.tone),
+                  if (document.status == DocumentStatus.rejected && comment != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Space.xxs),
+                      child: Text(
+                        'Powód: $comment',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  if (widget.canReject)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Space.xs),
+                      child: OutlinedButton.icon(
+                        onPressed: _busy ? null : _reject,
+                        icon: const Icon(Icons.close),
+                        label: const Text('Odrzuć dokument'),
+                      ),
+                    ),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ExpiryLine extends StatelessWidget {
+  const _ExpiryLine({required this.text, required this.tone});
+
+  final String text;
+  final DocumentExpiryTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (icon, color) = switch (tone) {
+      DocumentExpiryTone.ok => (Icons.event_available, scheme.onSurfaceVariant),
+      DocumentExpiryTone.warning => (Icons.warning_amber, scheme.tertiary),
+      DocumentExpiryTone.error => (Icons.error_outline, scheme.error),
+      DocumentExpiryTone.missing => (Icons.help_outline, scheme.error),
+    };
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: Space.xxs),
+        Flexible(
+          child: Text(text, style: TextStyle(color: color)),
+        ),
+      ],
     );
   }
 }
@@ -430,16 +546,15 @@ class _DocumentPreview extends ConsumerWidget {
         final url = signed.url;
         final isImage = document.contentType.startsWith('image/');
         return InkWell(
-          onTap: () => isImage
-              ? showDialog<void>(
-                  context: context,
-                  builder: (context) => _ImageDialog(
-                    title: documentTypeLabel(document.type),
-                    url: url,
-                    onOpen: () => ref.read(linkOpenerProvider)(Uri.parse(url)),
-                  ),
-                )
-              : ref.read(linkOpenerProvider)(Uri.parse(url)),
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (context) => _PreviewDialog(
+              title: documentTypeLabel(document.type),
+              child: isImage
+                  ? _FullImage(url: url)
+                  : ref.read(pdfPreviewBuilderProvider)(context, url),
+            ),
+          ),
           child: isImage
               ? Image.network(
                   url,
@@ -449,38 +564,49 @@ class _DocumentPreview extends ConsumerWidget {
                   webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                   errorBuilder: (_, _, _) => const Center(child: Text('Nie udało się wczytać')),
                 )
-              : const Center(child: Text('Otwórz plik w nowej karcie')),
+              : const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.picture_as_pdf, size: 48),
+                      SizedBox(height: Space.xs),
+                      Text('Podgląd PDF'),
+                    ],
+                  ),
+                ),
         );
       },
     );
   }
 }
 
-class _ImageDialog extends StatelessWidget {
-  const _ImageDialog({required this.title, required this.url, required this.onOpen});
+class _FullImage extends StatelessWidget {
+  const _FullImage({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => InteractiveViewer(
+    child: Image.network(
+      url,
+      fit: BoxFit.contain,
+      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+      errorBuilder: (_, _, _) => const Center(child: Text('Nie udało się wczytać')),
+    ),
+  );
+}
+
+/// Document preview inside the panel (image or PDF) — no new tab.
+class _PreviewDialog extends StatelessWidget {
+  const _PreviewDialog({required this.title, required this.child});
 
   final String title;
-  final String url;
-  final VoidCallback onOpen;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(title),
-    content: SizedBox(
-      width: 800,
-      height: 600,
-      child: InteractiveViewer(
-        child: Image.network(
-          url,
-          fit: BoxFit.contain,
-          webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-          errorBuilder: (_, _, _) => const Center(child: Text('Nie udało się wczytać')),
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: onOpen, child: const Text('Otwórz w nowej karcie')),
-      FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Zamknij')),
-    ],
+    content: SizedBox(width: 800, height: 600, child: child),
+    actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Zamknij'))],
   );
 }

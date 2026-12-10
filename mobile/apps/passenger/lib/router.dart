@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
 import 'features/history/history_screens.dart';
@@ -16,6 +17,7 @@ final routerProvider = Provider<GoRouter>(
     register: const RegisterScreen(
       title: 'Załóż konto',
       subtitle: 'Kilka danych i możesz zamawiać przejazdy w swojej gminie.',
+      signupApp: RegisterRequestSignupAppEnum.passenger,
     ),
     homePath: Routes.home,
     routes: [

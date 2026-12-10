@@ -16,6 +16,12 @@ final driverStatusFilterProvider = NotifierProvider<DriverStatusFilter, DriverSt
   DriverStatusFilter.new,
 );
 
+/// How often the list and the open details refresh themselves.
+final driversPollIntervalProvider = Provider<Duration>((ref) => const Duration(seconds: 20));
+
+/// Today's date for the expiry marks (a provider so tests can pin it).
+final todayProvider = Provider<DateTime>((ref) => DateTime.now());
+
 final driversProvider = FutureProvider<AdminDriverPage>(
   (ref) => ref
       .watch(adminRepositoryProvider)
@@ -45,6 +51,12 @@ final documentUrlProvider = FutureProvider.autoDispose
 /// Decisions on an application. Each refreshes the list and the details afterwards.
 enum DriverDecision { approve, reject, suspend }
 
+/// Documents of a pending or rejected application can be rejected one by one (the backend
+/// answers 409 otherwise); only an uploaded file can be judged.
+bool canRejectDocument(DriverStatus status, DocumentStatus documentStatus) =>
+    (status == DriverStatus.pending || status == DriverStatus.rejected) &&
+    (documentStatus == DocumentStatus.uploaded || documentStatus == DocumentStatus.accepted);
+
 /// Which decisions make sense for a status (the backend enforces the same rules with 409).
 Set<DriverDecision> allowedDecisions(DriverStatus status) => switch (status) {
   DriverStatus.pending => const {DriverDecision.approve, DriverDecision.reject},
@@ -65,6 +77,17 @@ class DriverActions {
       DriverDecision.reject => await repository.reject(userId, reason!),
       DriverDecision.suspend => await repository.suspend(userId, reason!),
     };
+    _ref
+      ..invalidate(driversProvider)
+      ..invalidate(driverDetailProvider(userId));
+    return result;
+  }
+
+  /// Rejects one uploaded document with a reason the driver will see.
+  Future<AdminDriver> rejectDocument(String userId, String documentId, String reason) async {
+    final result = await _ref
+        .read(adminRepositoryProvider)
+        .rejectDocument(userId, documentId, reason);
     _ref
       ..invalidate(driversProvider)
       ..invalidate(driverDetailProvider(userId));
