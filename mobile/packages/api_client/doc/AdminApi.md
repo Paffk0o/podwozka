@@ -18,6 +18,7 @@ Method | HTTP request | Description
 [**adminListRegions**](AdminApi.md#adminlistregions) | **GET** /admin/regions | Wszystkie regiony
 [**adminListRides**](AdminApi.md#adminlistrides) | **GET** /admin/rides | Kursy (filtry)
 [**adminListTariffs**](AdminApi.md#adminlisttariffs) | **GET** /admin/regions/{region_id}/tariffs | Historia cenników regionu (najnowszy pierwszy)
+[**adminRejectDocument**](AdminApi.md#adminrejectdocument) | **POST** /admin/drivers/{user_id}/documents/{document_id}/reject | Odrzuć jeden dokument kierowcy
 [**adminRejectDriver**](AdminApi.md#adminrejectdriver) | **POST** /admin/drivers/{user_id}/reject | Odrzuć wniosek
 [**adminSuspendDriver**](AdminApi.md#adminsuspenddriver) | **POST** /admin/drivers/{user_id}/suspend | Zawieś kierowcę
 [**adminUpdateRegion**](AdminApi.md#adminupdateregion) | **PATCH** /admin/regions/{region_id} | Edytuj region
@@ -406,6 +407,53 @@ Name | Type | Description  | Notes
 ### HTTP request headers
 
  - **Content-Type**: Not defined
+ - **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **adminRejectDocument**
+> AdminDriver adminRejectDocument(userId, documentId, reasonRequest)
+
+Odrzuć jeden dokument kierowcy
+
+Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim.
+
+### Example
+```dart
+import 'package:podwozka_api/api.dart';
+
+final api = PodwozkaApi().getAdminApi();
+final String userId = userId_example; // String | 
+final String documentId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
+final ReasonRequest reasonRequest = ; // ReasonRequest | 
+
+try {
+    final response = api.adminRejectDocument(userId, documentId, reasonRequest);
+    print(response);
+} on DioException catch (e) {
+    print('Exception when calling AdminApi->adminRejectDocument: $e\n');
+}
+```
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **userId** | **String**|  | 
+ **documentId** | **String**|  | 
+ **reasonRequest** | [**ReasonRequest**](ReasonRequest.md)|  | 
+
+### Return type
+
+[**AdminDriver**](AdminDriver.md)
+
+### Authorization
+
+[HTTPBearer](../README.md#HTTPBearer)
+
+### HTTP request headers
+
+ - **Content-Type**: application/json
  - **Accept**: application/json
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

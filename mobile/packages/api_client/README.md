@@ -75,6 +75,7 @@ Class | Method | HTTP request | Description
 [*AdminApi*](doc/AdminApi.md) | [**adminListRegions**](doc/AdminApi.md#adminlistregions) | **GET** /admin/regions | Wszystkie regiony
 [*AdminApi*](doc/AdminApi.md) | [**adminListRides**](doc/AdminApi.md#adminlistrides) | **GET** /admin/rides | Kursy (filtry)
 [*AdminApi*](doc/AdminApi.md) | [**adminListTariffs**](doc/AdminApi.md#adminlisttariffs) | **GET** /admin/regions/{region_id}/tariffs | Historia cenników regionu (najnowszy pierwszy)
+[*AdminApi*](doc/AdminApi.md) | [**adminRejectDocument**](doc/AdminApi.md#adminrejectdocument) | **POST** /admin/drivers/{user_id}/documents/{document_id}/reject | Odrzuć jeden dokument kierowcy
 [*AdminApi*](doc/AdminApi.md) | [**adminRejectDriver**](doc/AdminApi.md#adminrejectdriver) | **POST** /admin/drivers/{user_id}/reject | Odrzuć wniosek
 [*AdminApi*](doc/AdminApi.md) | [**adminSuspendDriver**](doc/AdminApi.md#adminsuspenddriver) | **POST** /admin/drivers/{user_id}/suspend | Zawieś kierowcę
 [*AdminApi*](doc/AdminApi.md) | [**adminUpdateRegion**](doc/AdminApi.md#adminupdateregion) | **PATCH** /admin/regions/{region_id} | Edytuj region

@@ -174,6 +174,27 @@ async def admin_reject_driver(
 
 
 @router.post(
+    "/drivers/{user_id}/documents/{document_id}/reject",
+    response_model=AdminDriver,
+    summary="Odrzuć jeden dokument kierowcy",
+    description="Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie "
+    "i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim.",
+    responses={
+        404: {"description": "Kierowca albo dokument nie istnieje"},
+        409: {
+            "description": "Wniosek nie jest oczekujący ani odrzucony, albo dokument nie jest "
+            "bieżący i wysłany"
+        },
+    },
+)
+async def admin_reject_document(
+    principal: AdminDep, session: SessionDep, user_id: str, document_id: UUID, body: ReasonRequest
+) -> AdminDriver:
+    profile = await drivers_service.reject_document(session, user_id, document_id, body.reason)
+    return await _admin_driver(session, profile)
+
+
+@router.post(
     "/drivers/{user_id}/suspend",
     response_model=AdminDriver,
     summary="Zawieś kierowcę",

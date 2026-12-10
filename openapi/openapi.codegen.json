@@ -2141,6 +2141,80 @@
         }
       }
     },
+    "/admin/drivers/{user_id}/documents/{document_id}/reject": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Odrzuć jeden dokument kierowcy",
+        "description": "Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim.",
+        "operationId": "admin_reject_document",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDriver"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kierowca albo dokument nie istnieje"
+          },
+          "409": {
+            "description": "Wniosek nie jest oczekujący ani odrzucony, albo dokument nie jest bieżący i wysłany"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/drivers/{user_id}/suspend": {
       "post": {
         "tags": [
