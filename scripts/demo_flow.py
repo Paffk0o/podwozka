@@ -36,8 +36,9 @@ even in error messages. A 429 (per-IP limit) gets a readable message.
 
 Cleanup (always, also after a failure that follows the registration): only when
 DEMO_KEYCLOAK_BACKEND_SECRET is set, the script logs in as the `podwozka-backend` service account
-(client_credentials), fetches the user by the id returned by the registration and deletes it ONLY
-if its e-mail is exactly the generated one. Without that variable the script prints which account
+(client_credentials), fetches the user by the id returned by the registration (by the e-mail
+when the response was lost, e.g. a timeout) and deletes it ONLY if its e-mail is exactly the
+generated one. Without that variable the script prints which account
 (e-mail) was left behind. A failed cleanup is only a warning and does not change the result.
 The API has no account deletion, so the row in the `users` table stays (only Keycloak is cleaned).
 """
@@ -546,7 +547,8 @@ def _password_grant(client: httpx.Client, client_id: str, email: str, password: 
 
 
 def _smoke_cleanup(client: httpx.Client, user_id: str, email: str, backend_secret: str) -> None:
-    """Deletes the smoke account in Keycloak, only if its e-mail is exactly `email`."""
+    """Deletes the smoke account in Keycloak, only if its e-mail is exactly `email`.
+    Empty `user_id` = the registration response was lost: the account is looked up by e-mail."""
     login = client.post(
         token_url(),
         data={
@@ -558,7 +560,15 @@ def _smoke_cleanup(client: httpx.Client, user_id: str, email: str, backend_secre
     if login.status_code != 200:
         raise DemoError(f"service account login: HTTP {login.status_code}")
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    url = f"{KEYCLOAK}/admin/realms/podwozka/users/{user_id}"
+    users = f"{KEYCLOAK}/admin/realms/podwozka/users"
+    if not user_id:
+        search = client.get(users, params={"email": email, "exact": "true"}, headers=headers)
+        if search.status_code != 200:
+            raise DemoError(f"searching for the user: HTTP {search.status_code}")
+        if not search.json():
+            return  # the registration did not create anything
+        user_id = str(search.json()[0]["id"])
+    url = f"{users}/{user_id}"
     found = client.get(url, headers=headers)
     if found.status_code == 404:
         return
@@ -581,11 +591,16 @@ def register_smoke(transport: httpx.BaseTransport | None = None) -> int:
     backend_secret = os.environ.get("DEMO_KEYCLOAK_BACKEND_SECRET", "")
     hidden = [password, backend_secret]
     user_id = ""
+    may_exist = False  # the account was, or may have been, created
     result = 1
     started = time.monotonic()
     with httpx.Client(timeout=20, transport=transport) as client:
         try:
+            # Staging scales to zero: a cold start must not eat the registration timeout.
+            health = client.get(f"{API}/health", timeout=120)
+            expect(health.status_code == 200, f"API not healthy: HTTP {health.status_code}")
             step(f"Rejestracja konta {email}")
+            may_exist = True
             response = client.post(
                 f"{API}/api/v1/auth/register",
                 json={
@@ -595,7 +610,9 @@ def register_smoke(transport: httpx.BaseTransport | None = None) -> int:
                     "last_name": last_name,
                     "phone": phone,
                 },
+                timeout=60,
             )
+            may_exist = response.status_code == 201 or response.status_code >= 500
             if response.status_code == 429:
                 raise DemoError(
                     "HTTP 429: limit rejestracji z jednego adresu IP (1 h) wyczerpany. "
@@ -629,12 +646,12 @@ def register_smoke(transport: httpx.BaseTransport | None = None) -> int:
         except (DemoError, httpx.HTTPError, OSError, TimeoutError, ValueError) as exc:
             print(f"\n✗ SMOKE REJESTRACJI NIEUDANY: {_scrub(str(exc), hidden)}", file=sys.stderr)
         finally:
-            if not user_id:
-                # After a lost response (timeout) we cannot know whether the account exists.
-                print(f"\n  · brak user_id dla {email} — nic nie usuwam", flush=True)
+            if not may_exist:
+                pass  # nothing was created
             elif not backend_secret:
+                left = "zostało" if user_id else "mogło zostać"
                 print(
-                    f"\n⚠ Konto {email} (user_id {user_id}) zostało w Keycloaku — "
+                    f"\n⚠ Konto {email} {left} w Keycloaku — "
                     "ustaw DEMO_KEYCLOAK_BACKEND_SECRET, żeby sprzątać automatycznie.",
                     flush=True,
                 )

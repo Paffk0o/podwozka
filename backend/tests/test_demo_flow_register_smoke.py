@@ -38,6 +38,7 @@ class FakeBackend:
 
     def __init__(self) -> None:
         self.register_status = 201
+        self.lose_register_response = False  # account created, but the client times out
         self.login_status = 200
         self.cleanup_login_status = 200
         self.me_overrides: dict[str, Any] = {}
@@ -48,8 +49,17 @@ class FakeBackend:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path == "/health":
+            return httpx.Response(200)
+        if path == "/admin/realms/podwozka/users":
+            params = request.url.params
+            assert params["exact"] == "true"
+            hit = params["email"] == self.registered["email"]
+            return httpx.Response(200, json=[{"id": USER_ID}] if hit else [])
         if path == "/api/v1/auth/register":
             self.registered = json.loads(request.content)
+            if self.lose_register_response:
+                raise httpx.ReadTimeout("The read operation timed out", request=request)
             if self.register_status != 201:
                 return httpx.Response(self.register_status, json={"detail": "x"})
             return httpx.Response(201, json={"user_id": USER_ID})
@@ -201,3 +211,27 @@ def test_rate_limit_gets_a_readable_message_and_no_cleanup(
     assert "limit rejestracji" in output
     assert backend.deleted == []
     _assert_no_secrets(output, backend)
+
+
+def test_lost_registration_response_finds_the_account_by_email_and_deletes_it(
+    demo: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DEMO_KEYCLOAK_BACKEND_SECRET", BACKEND_SECRET)
+    backend = FakeBackend()
+    backend.lose_register_response = True
+    code, output = _run(demo, backend, capsys)
+    assert code == 1
+    assert backend.deleted == [USER_ID]
+    _assert_no_secrets(output, backend)
+
+
+def test_lost_response_never_deletes_an_account_with_other_email(
+    demo: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DEMO_KEYCLOAK_BACKEND_SECRET", BACKEND_SECRET)
+    backend = FakeBackend()
+    backend.lose_register_response = True
+    backend.stored_email = "someone.else@example.com"
+    code, _ = _run(demo, backend, capsys)
+    assert code == 1
+    assert backend.deleted == []
