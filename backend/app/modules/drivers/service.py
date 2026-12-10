@@ -35,6 +35,19 @@ UPLOAD_LINK_TTL = timedelta(minutes=5)
 VIEW_LINK_TTL = timedelta(minutes=5)
 REQUIRED_DOCUMENTS = frozenset(DocumentType)
 EDITABLE = frozenset({DriverStatus.DRAFT, DriverStatus.REJECTED})
+REASON_MAX_LENGTH = 500
+DOCUMENTS_REASON_PREFIX = "Popraw dokumenty: "
+DOCUMENT_LABELS = {
+    DocumentType.DRIVING_LICENSE: "Prawo jazdy",
+    DocumentType.VEHICLE_REGISTRATION: "Dowód rejestracyjny",
+    DocumentType.INSURANCE_OC: "Polisa OC",
+    DocumentType.DRIVER_PHOTO: "Zdjęcie kierowcy",
+}
+
+
+def today() -> date:
+    """The one place that reads the current date (replaced in tests)."""
+    return date.today()
 
 
 def _conflict(message: str) -> HTTPException:
@@ -115,7 +128,7 @@ async def create_upload_slot(
     profile = await require_profile(session, principal.sub, for_update=True)
     if profile.status not in EDITABLE:
         raise _conflict("Dokumenty można wysyłać tylko do wniosku w przygotowaniu")
-    if data.expires_on is not None and data.expires_on < date.today():
+    if data.expires_on is not None and data.expires_on < today():
         raise _unprocessable("Dokument jest już nieważny")
 
     await storage.ensure_container()
@@ -202,18 +215,17 @@ def _invalid_blob(blob: StoredBlob, declared_content_type: str) -> str | None:
 
 async def submit_application(session: AsyncSession, principal: Principal) -> ProfileRow:
     profile = await require_profile(session, principal.sub, for_update=True)
-    if profile.status != DriverStatus.DRAFT:
+    if profile.status not in EDITABLE:
         raise _conflict("Wniosek został już wysłany")
-    documents = await current_documents(session, principal.sub)
-    uploaded = {
-        DocumentType(d.type)
-        for d in documents
-        if d.status in (DocumentStatus.UPLOADED, DocumentStatus.ACCEPTED)
-    }
-    missing = REQUIRED_DOCUMENTS - uploaded
+    documents = _usable_documents(await current_documents(session, principal.sub))
+    # A rejected document that was not replaced is not usable, so it counts as missing.
+    missing = REQUIRED_DOCUMENTS - {DocumentType(d.type) for d in documents}
     if missing:
         names = ", ".join(sorted(missing))
         raise _unprocessable(f"Brakuje dokumentów: {names}")
+    expired = _expired_document_message(documents)
+    if expired is not None:
+        raise _unprocessable(expired)
     if await session.get(VehicleRow, principal.sub) is None:  # pragma: no cover - set on upsert
         raise _unprocessable("Brakuje danych pojazdu")
     profile.status = DriverStatus.PENDING
@@ -223,6 +235,33 @@ async def submit_application(session: AsyncSession, principal: Principal) -> Pro
     return profile
 
 
+def _usable_documents(documents: Sequence[DocumentRow]) -> list[DocumentRow]:
+    return [d for d in documents if d.status in (DocumentStatus.UPLOADED, DocumentStatus.ACCEPTED)]
+
+
+def _expired_document_message(documents: Sequence[DocumentRow]) -> str | None:
+    """A document is valid through its `expires_on` day (inclusive); no date means no limit."""
+    limit = today()
+    for document in documents:
+        if document.expires_on is not None and document.expires_on < limit:
+            label = DOCUMENT_LABELS[DocumentType(document.type)]
+            return f"Dokument „{label}” jest przeterminowany (ważny do {document.expires_on})"
+    return None
+
+
+def _documents_reason(profile: ProfileRow, rejected: Sequence[DocumentRow]) -> str:
+    """Driver-facing reason built from all currently rejected documents. A reason the admin gave
+    when rejecting the whole application stays in front of the document list."""
+    own = (profile.status_reason or "").partition(DOCUMENTS_REASON_PREFIX)[0].strip()
+    items = ", ".join(
+        f"{DOCUMENT_LABELS[DocumentType(d.type)]} ({d.review_comment})" for d in rejected
+    )
+    reason = (
+        f"{own} {DOCUMENTS_REASON_PREFIX}{items}" if own else f"{DOCUMENTS_REASON_PREFIX}{items}"
+    )
+    return reason[:REASON_MAX_LENGTH]
+
+
 # --- Admin review ---
 
 
@@ -230,6 +269,13 @@ async def approve(session: AsyncSession, user_id: str, identity: IdentityAdmin) 
     profile = await require_profile(session, user_id, for_update=True)
     if profile.status not in (DriverStatus.PENDING, DriverStatus.SUSPENDED):
         raise _conflict("Zatwierdzić można tylko wniosek oczekujący lub zawieszonego kierowcę")
+    if profile.status == DriverStatus.PENDING:
+        # Not for a suspended driver: he cannot replace a document, so it would block him for good.
+        expired = _expired_document_message(
+            _usable_documents(await current_documents(session, user_id))
+        )
+        if expired is not None:
+            raise _conflict(expired)
     try:
         await identity.grant_realm_role(user_id, Role.DRIVER.value)
     except IdentityAdminError as exc:
@@ -254,6 +300,31 @@ async def reject(session: AsyncSession, user_id: str, reason: str) -> ProfileRow
         raise _conflict("Odrzucić można tylko wniosek oczekujący")
     profile.status = DriverStatus.REJECTED
     profile.status_reason = reason
+    await session.commit()
+    return profile
+
+
+async def reject_document(
+    session: AsyncSession, user_id: str, document_id: uuid.UUID, reason: str
+) -> ProfileRow:
+    profile = await require_profile(session, user_id, for_update=True)
+    document = await session.get(DocumentRow, document_id)
+    if document is None or document.driver_id != user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    if profile.status not in (DriverStatus.PENDING, DriverStatus.REJECTED):
+        raise _conflict("Dokument można odrzucić tylko we wniosku oczekującym lub odrzuconym")
+    if document.replaced_at is not None or document.status not in (
+        DocumentStatus.UPLOADED,
+        DocumentStatus.ACCEPTED,
+    ):
+        raise _conflict("Odrzucić można tylko bieżący, wysłany dokument")
+    document.status = DocumentStatus.REJECTED
+    document.review_comment = reason
+    rejected = [
+        d for d in await current_documents(session, user_id) if d.status == DocumentStatus.REJECTED
+    ]
+    profile.status_reason = _documents_reason(profile, rejected)
+    profile.status = DriverStatus.REJECTED
     await session.commit()
     return profile
 
