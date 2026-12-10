@@ -3987,6 +3987,22 @@
             "type": "string",
             "title": "Phone",
             "description": "Numer telefonu (wymagany), np. +48 600 100 200; zapisywany jako E.164"
+          },
+          "signup_app": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "passenger",
+                  "driver"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signup App",
+            "description": "Aplikacja, z której założono konto (informacja statystyczna). Nie nadaje żadnych ról ani uprawnień."
           }
         },
         "additionalProperties": false,

@@ -27,6 +27,8 @@ class RegisterRequest {
     required this.lastName,
 
     required this.phone,
+
+    this.signupApp,
   });
 
   /// Adres e-mail (login); zapisywany małymi literami
@@ -46,6 +48,10 @@ class RegisterRequest {
   @JsonKey(name: r'phone', required: true, includeIfNull: false)
   final String phone;
 
+  /// Aplikacja, z której założono konto (informacja statystyczna). Nie nadaje żadnych ról ani uprawnień.
+  @JsonKey(name: r'signup_app', required: false, includeIfNull: false)
+  final RegisterRequestSignupAppEnum? signupApp;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -54,7 +60,8 @@ class RegisterRequest {
           other.password == password &&
           other.firstName == firstName &&
           other.lastName == lastName &&
-          other.phone == phone;
+          other.phone == phone &&
+          other.signupApp == signupApp;
 
   @override
   int get hashCode =>
@@ -62,7 +69,8 @@ class RegisterRequest {
       password.hashCode +
       firstName.hashCode +
       lastName.hashCode +
-      phone.hashCode;
+      phone.hashCode +
+      (signupApp == null ? 0 : signupApp.hashCode);
 
   factory RegisterRequest.fromJson(Map<String, dynamic> json) =>
       _$RegisterRequestFromJson(json);
@@ -73,4 +81,19 @@ class RegisterRequest {
   String toString() {
     return toJson().toString();
   }
+}
+
+/// Aplikacja, z której założono konto (informacja statystyczna). Nie nadaje żadnych ról ani uprawnień.
+enum RegisterRequestSignupAppEnum {
+  @JsonValue(r'passenger')
+  passenger(r'passenger'),
+  @JsonValue(r'driver')
+  driver(r'driver');
+
+  const RegisterRequestSignupAppEnum(this.value);
+
+  final String value;
+
+  @override
+  String toString() => value;
 }

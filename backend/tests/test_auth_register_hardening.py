@@ -257,3 +257,47 @@ async def test_register_works_when_redis_rate_limiter_fails(
     response = await client.post(URL, json=BODY)
     assert response.status_code == 201
     assert len(identity.created) == 1
+
+
+# --- signup_app is informational only ---
+
+
+async def _signup_app() -> str | None:
+    async with get_sessionmaker()() as session:
+        return (await session.execute(select(User.signup_app))).scalar_one()
+
+
+@pytest.mark.parametrize("value", ["driver", "passenger"])
+async def test_register_stores_signup_app(
+    client: AsyncClient, identity: FakeIdentity, value: str
+) -> None:
+    assert (await client.post(URL, json={**BODY, "signup_app": value})).status_code == 201
+    assert await _signup_app() == value
+
+
+async def test_register_without_signup_app_stores_null(
+    client: AsyncClient, identity: FakeIdentity
+) -> None:
+    assert (await client.post(URL, json=BODY)).status_code == 201
+    assert await _signup_app() is None
+
+
+async def test_register_rejects_unknown_signup_app_without_calling_keycloak(
+    client: AsyncClient, identity: FakeIdentity
+) -> None:
+    response = await client.post(URL, json={**BODY, "signup_app": "admin"})
+    assert response.status_code == 422
+    assert identity.created == [] and identity.granted == []
+    assert await _user_count() == 0
+
+
+async def test_signup_app_driver_grants_no_role_and_driver_endpoints_stay_forbidden(
+    client: AsyncClient, identity: FakeIdentity, make_token: TokenFactory
+) -> None:
+    response = await client.post(URL, json={**BODY, "signup_app": "driver"})
+    assert response.status_code == 201
+    assert identity.granted == []
+    token = make_token(sub=response.json()["user_id"], roles=("passenger",))
+    me = await client.get("/me", headers=auth(token))
+    assert me.status_code == 200 and "signup_app" not in me.json()
+    assert (await client.get("/drivers/me/current", headers=auth(token))).status_code == 403

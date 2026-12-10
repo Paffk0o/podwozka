@@ -97,7 +97,12 @@ async def ensure_user(session: AsyncSession, principal: Principal) -> User:
 
 
 async def create_registered_user(
-    session: AsyncSession, user_id: str, email: str, full_name: str, phone: str
+    session: AsyncSession,
+    user_id: str,
+    email: str,
+    full_name: str,
+    phone: str,
+    signup_app: str | None = None,
 ) -> None:
     """Complete local profile right after self-registration (id = Keycloak user id).
     ON CONFLICT (id) DO NOTHING keeps it safe if the profile already exists; a phone
@@ -105,7 +110,14 @@ async def create_registered_user(
     try:
         await session.execute(
             insert(User)
-            .values(id=user_id, email=email, full_name=full_name, phone=phone, phone_verified=False)
+            .values(
+                id=user_id,
+                email=email,
+                full_name=full_name,
+                phone=phone,
+                phone_verified=False,
+                signup_app=signup_app,
+            )
             .on_conflict_do_nothing(index_elements=[User.id])
         )
         await session.commit()

@@ -62,7 +62,12 @@ async def register(
         ) from exc
     try:
         await users_service.create_registered_user(
-            session, user_id, body.email, f"{body.first_name} {body.last_name}", body.phone
+            session,
+            user_id,
+            body.email,
+            f"{body.first_name} {body.last_name}",
+            body.phone,
+            body.signup_app,
         )
     except users_service.PhoneTakenError as exc:  # lost a race for the phone number
         try:

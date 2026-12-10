@@ -1,5 +1,5 @@
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -24,6 +24,13 @@ class RegisterRequest(BaseModel):
     last_name: Name
     phone: str = Field(
         description="Numer telefonu (wymagany), np. +48 600 100 200; zapisywany jako E.164",
+    )
+    signup_app: Literal["passenger", "driver"] | None = Field(
+        default=None,
+        description=(
+            "Aplikacja, z której założono konto (informacja statystyczna). "
+            "Nie nadaje żadnych ról ani uprawnień."
+        ),
     )
 
     @field_validator("email", mode="before")

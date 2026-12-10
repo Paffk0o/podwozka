@@ -105,7 +105,7 @@ async def test_service_returns_new_user_id(monkeypatch: pytest.MonkeyPatch) -> N
     assert identity.created[0]["email"] == "jan.kowalski@example.com"
     assert "phone" not in identity.created[0]  # Keycloak does not store it
     create_profile.assert_awaited_once_with(
-        session, "kc-user-1", "jan.kowalski@example.com", "Jan Kowalski", "+48600100200"
+        session, "kc-user-1", "jan.kowalski@example.com", "Jan Kowalski", "+48600100200", None
     )
 
 
@@ -261,3 +261,18 @@ async def test_keycloak_delete_user(status_code: int, ok: bool) -> None:
         with pytest.raises(IdentityAdminError):
             await admin.delete_user("abc-123")
     assert calls == [("DELETE", "/admin/realms/podwozka/users/abc-123")]
+
+
+@pytest.mark.parametrize("value", ["passenger", "driver", None])
+def test_schema_accepts_signup_app(value: str | None) -> None:
+    assert RegisterRequest(**{**VALID, "signup_app": value}).signup_app == value
+
+
+def test_schema_signup_app_defaults_to_none() -> None:
+    assert RegisterRequest(**VALID).signup_app is None
+
+
+@pytest.mark.parametrize("value", ["admin", "Driver", "", "web"])
+def test_schema_rejects_unknown_signup_app(value: str) -> None:
+    with pytest.raises(ValidationError):
+        RegisterRequest(**{**VALID, "signup_app": value})
