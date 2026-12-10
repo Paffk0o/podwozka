@@ -2,8 +2,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import sentry_sdk
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from app.core.config import get_settings
@@ -29,6 +31,16 @@ def _operation_id(route: APIRoute) -> str:
     return route.name
 
 
+async def _validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Same `{"detail": [...]}` shape as FastAPI's default, but without `input` and `ctx`:
+    the default echoes the rejected value (a password) and, for a missing field, the whole body."""
+    detail = [
+        {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
@@ -50,6 +62,7 @@ def create_app() -> FastAPI:
         generate_unique_id_function=_operation_id,
         lifespan=lifespan,
     )
+    app.add_exception_handler(RequestValidationError, _validation_error_handler)  # type: ignore[arg-type]
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

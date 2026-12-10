@@ -62,7 +62,12 @@ class KeycloakAdmin:
         )
         if response.status_code != 200:
             raise IdentityAdminError(f"service account login failed: {response.status_code}")
-        token: str = response.json()["access_token"]
+        try:
+            token = response.json()["access_token"]
+        except (ValueError, KeyError, TypeError) as exc:  # not JSON / no access_token
+            raise IdentityAdminError("service account login: unexpected response") from exc
+        if not isinstance(token, str) or not token:
+            raise IdentityAdminError("service account login: unexpected response")
         return token
 
     async def create_user(

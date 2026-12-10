@@ -23,6 +23,24 @@ Scenario:
 
 Re-runnable: leftovers of an interrupted run are finished or cancelled first.
 Exit code 0 = the whole scenario passed.
+
+Registration smoke test (`--register-smoke`, runs ONLY this, not the ride demo):
+
+    uv run --project backend python scripts/demo_flow.py --register-smoke [--api ..] [--keycloak ..]
+
+Registers a brand-new account (random `smoke.<hex>@example.com`, random strong password, random
+Polish phone) through POST /api/v1/auth/register without any login, logs in with the password
+grant on `passenger-app` and `driver-app`, and checks GET /me: e-mail, phone and name match and the
+roles contain `passenger` but not `driver`. Passwords, tokens and secrets are never printed, not
+even in error messages. A 429 (per-IP limit) gets a readable message.
+
+Cleanup (always, also after a failure that follows the registration): only when
+DEMO_KEYCLOAK_BACKEND_SECRET is set, the script logs in as the `podwozka-backend` service account
+(client_credentials), fetches the user by the id returned by the registration (by the e-mail
+when the response was lost, e.g. a timeout) and deletes it ONLY if its e-mail is exactly the
+generated one. Without that variable the script prints which account
+(e-mail) was left behind. A failed cleanup is only a warning and does not change the result.
+The API has no account deletion, so the row in the `users` table stays (only Keycloak is cleaned).
 """
 
 import argparse
@@ -501,6 +519,157 @@ async def ride(passenger: User, driver: User) -> None:
         await reader
 
 
+def _scrub(text: str, secrets_: list[str]) -> str:
+    for secret in secrets_:
+        if secret:
+            text = text.replace(secret, "***")
+    return text
+
+
+def _password_grant(client: httpx.Client, client_id: str, email: str, password: str) -> str:
+    """Password grant for a public app client. Errors mention only client and status."""
+    response = client.post(
+        token_url(),
+        data={
+            "grant_type": "password",
+            "client_id": client_id,
+            "username": email,
+            "password": password,
+        },
+    )
+    if response.status_code != 200:
+        raise DemoError(f"login on {client_id} failed: HTTP {response.status_code}")
+    try:
+        access: str = response.json()["access_token"]
+    except ValueError, KeyError, TypeError:
+        raise DemoError(f"login on {client_id}: no access_token in the response") from None
+    return access
+
+
+def _smoke_cleanup(client: httpx.Client, user_id: str, email: str, backend_secret: str) -> None:
+    """Deletes the smoke account in Keycloak, only if its e-mail is exactly `email`.
+    Empty `user_id` = the registration response was lost: the account is looked up by e-mail."""
+    login = client.post(
+        token_url(),
+        data={
+            "grant_type": "client_credentials",
+            "client_id": "podwozka-backend",
+            "client_secret": backend_secret,
+        },
+    )
+    if login.status_code != 200:
+        raise DemoError(f"service account login: HTTP {login.status_code}")
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    users = f"{KEYCLOAK}/admin/realms/podwozka/users"
+    if not user_id:
+        search = client.get(users, params={"email": email, "exact": "true"}, headers=headers)
+        if search.status_code != 200:
+            raise DemoError(f"searching for the user: HTTP {search.status_code}")
+        if not search.json():
+            return  # the registration did not create anything
+        user_id = str(search.json()[0]["id"])
+    url = f"{users}/{user_id}"
+    found = client.get(url, headers=headers)
+    if found.status_code == 404:
+        return
+    if found.status_code != 200:
+        raise DemoError(f"fetching the user: HTTP {found.status_code}")
+    actual = found.json().get("email")
+    if actual != email:
+        raise DemoError("refusing to delete: the user's e-mail differs from the generated one")
+    deleted = client.delete(url, headers=headers)
+    if deleted.status_code not in (204, 404):
+        raise DemoError(f"deleting the user: HTTP {deleted.status_code}")
+
+
+def register_smoke(transport: httpx.BaseTransport | None = None) -> int:
+    """See the module docstring. Returns the process exit code; never prints secrets."""
+    email = f"smoke.{secrets.token_hex(6)}@example.com"
+    password = f"Sm{secrets.token_urlsafe(12)}9x!"
+    phone = f"+48{secrets.choice('45678')}{secrets.randbelow(10**8):08d}"
+    first_name, last_name = "Smoke", "Test"
+    backend_secret = os.environ.get("DEMO_KEYCLOAK_BACKEND_SECRET", "")
+    hidden = [password, backend_secret]
+    user_id = ""
+    may_exist = False  # the account was, or may have been, created
+    result = 1
+    started = time.monotonic()
+    with httpx.Client(timeout=20, transport=transport) as client:
+        try:
+            # Staging scales to zero: a cold start must not eat the registration timeout.
+            health = client.get(f"{API}/health", timeout=120)
+            expect(health.status_code == 200, f"API not healthy: HTTP {health.status_code}")
+            step(f"Rejestracja konta {email}")
+            may_exist = True
+            response = client.post(
+                f"{API}/api/v1/auth/register",
+                json={
+                    "email": email,
+                    "password": password,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "phone": phone,
+                },
+                timeout=60,
+            )
+            may_exist = response.status_code == 201 or response.status_code >= 500
+            if response.status_code == 429:
+                raise DemoError(
+                    "HTTP 429: limit rejestracji z jednego adresu IP (1 h) wyczerpany. "
+                    "Spróbuj później albo z innego adresu IP."
+                )
+            expect(response.status_code == 201, f"register: HTTP {response.status_code}")
+            try:
+                user_id = str(response.json()["user_id"])
+            except ValueError, KeyError, TypeError:
+                raise DemoError("register: 201 without user_id") from None
+            ok("konto utworzone (201)")
+
+            for client_id in ("passenger-app", "driver-app"):
+                step(f"Logowanie hasłem na {client_id} i GET /me")
+                access = _password_grant(client, client_id, email, password)
+                hidden.append(access)
+                me = client.get(f"{API}/me", headers={"Authorization": f"Bearer {access}"})
+                expect(me.status_code == 200, f"GET /me ({client_id}): HTTP {me.status_code}")
+                profile = me.json()
+                expect(profile.get("email") == email, f"/me ({client_id}): e-mail differs")
+                expect(profile.get("phone") == phone, f"/me ({client_id}): phone differs")
+                expect(
+                    profile.get("full_name") == f"{first_name} {last_name}",
+                    f"/me ({client_id}): name differs",
+                )
+                roles = profile.get("roles") or []
+                expect("passenger" in roles, f"/me ({client_id}): no passenger role")
+                expect("driver" not in roles, f"/me ({client_id}): unexpected driver role")
+                ok(f"{client_id}: e-mail, telefon, imię i nazwisko zgodne, role {sorted(roles)}")
+            result = 0
+        except (DemoError, httpx.HTTPError, OSError, TimeoutError, ValueError) as exc:
+            print(f"\n✗ SMOKE REJESTRACJI NIEUDANY: {_scrub(str(exc), hidden)}", file=sys.stderr)
+        finally:
+            if not may_exist:
+                pass  # nothing was created
+            elif not backend_secret:
+                left = "zostało" if user_id else "mogło zostać"
+                print(
+                    f"\n⚠ Konto {email} {left} w Keycloaku — "
+                    "ustaw DEMO_KEYCLOAK_BACKEND_SECRET, żeby sprzątać automatycznie.",
+                    flush=True,
+                )
+            else:
+                try:
+                    _smoke_cleanup(client, user_id, email, backend_secret)
+                    print(f"\n  ✓ sprzątanie: konto {email} usunięte z Keycloaka", flush=True)
+                except (DemoError, httpx.HTTPError, OSError, KeyError, ValueError) as exc:
+                    print(
+                        f"\n⚠ Sprzątanie nieudane ({_scrub(str(exc), hidden)}); "
+                        f"konto {email} (user_id {user_id}) może zostać w Keycloaku.",
+                        file=sys.stderr,
+                    )
+    if result == 0:
+        print(f"\n✔ Smoke rejestracji zakończony powodzeniem w {time.monotonic() - started:.0f} s")
+    return result
+
+
 def main() -> int:
     started = time.monotonic()
     try:
@@ -525,20 +694,27 @@ def main() -> int:
     return 0
 
 
-def parse_args() -> None:
+def parse_args() -> bool:
+    """Sets the target URLs; returns True for `--register-smoke`."""
     global API, WS, KEYCLOAK
     parser = argparse.ArgumentParser(description="Podwózka end-to-end demo (cash ride).")
     parser.add_argument("--api", default=API, help="API base URL (env DEMO_API)")
     parser.add_argument("--keycloak", default=KEYCLOAK, help="Keycloak URL (env DEMO_KEYCLOAK)")
+    parser.add_argument(
+        "--register-smoke",
+        action="store_true",
+        help="only the registration smoke test (see the module docstring)",
+    )
     args = parser.parse_args()
     API = args.api.rstrip("/")
     WS = API.replace("http", "ws", 1) + "/ws"
     KEYCLOAK = args.keycloak.rstrip("/")
+    return bool(args.register_smoke)
 
 
 if __name__ == "__main__":
-    parse_args()
+    smoke_only = parse_args()
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1250
         sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-    sys.exit(main())
+    sys.exit(register_smoke() if smoke_only else main())
