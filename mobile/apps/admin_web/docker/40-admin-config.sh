@@ -29,9 +29,12 @@ printf '{"apiBaseUrl":"%s","oidcIssuer":"%s"}\n' "$api" "$issuer" > "$out/config
 # fetched when the account has the CORS rule from Bicep) and Google fonts that Flutter loads
 # for missing glyphs. img-src: otherwise Image.network falls back to a plain <img> (Azurite on
 # http://localhost:10000 locally has no CORS rule). wasm-unsafe-eval: CanvasKit.
+# frame-src: PDF documents are previewed inside the panel in an <iframe> (lib/ui/pdf_preview_web.dart);
+# without it the frame falls back to default-src and the browser blocks it.
 csp="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'"
 csp="$csp; img-src 'self' data: blob: https: http://localhost:*; font-src 'self' data: https://fonts.gstatic.com"
 csp="$csp; connect-src 'self' $api_origin $kc_origin https://*.blob.core.windows.net https://fonts.gstatic.com"
+csp="$csp; frame-src https://*.blob.core.windows.net http://localhost:*"
 csp="$csp; frame-ancestors 'none'; base-uri 'self'; form-action 'self' $kc_origin; object-src 'none'"
 printf 'add_header Content-Security-Policy "%s" always;\n' "$csp" > "$out/csp.conf"
 

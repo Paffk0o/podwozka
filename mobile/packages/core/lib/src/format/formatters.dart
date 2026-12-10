@@ -39,3 +39,8 @@ String formatTime(DateTime value) => DateFormat('HH:mm', _locale).format(value.t
 
 /// `śr., 18 lis` — short day label for schedules and history.
 String formatDayShort(DateTime value) => DateFormat('E, d MMM', _locale).format(value.toLocal());
+
+/// `31.12.2026` — a calendar date (e.g. document expiry). Date-only values are never shifted by
+/// the time zone: the fields are read as they are.
+String formatDate(DateTime value) =>
+    DateFormat('d.MM.yyyy', _locale).format(DateTime(value.year, value.month, value.day));

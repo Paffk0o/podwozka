@@ -40,7 +40,11 @@ final _routerProvider = Provider<GoRouter>(
   (ref) => createAuthRouter(
     ref,
     login: const CredentialsLoginScreen(title: 'Podwózka', subtitle: 'Przejazdy w gminie.'),
-    register: const RegisterScreen(title: 'Załóż konto', subtitle: 'Kilka danych.'),
+    register: const RegisterScreen(
+      title: 'Załóż konto',
+      subtitle: 'Kilka danych.',
+      signupApp: RegisterRequestSignupAppEnum.passenger,
+    ),
     homePath: '/home',
     routes: [GoRoute(path: '/home', builder: (_, _) => const _HomeScreen())],
   ),

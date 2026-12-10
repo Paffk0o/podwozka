@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -9,7 +10,8 @@ import 'package:podwozka_admin/app.dart';
 import 'package:podwozka_admin/auth/browser_environment.dart';
 import 'package:podwozka_admin/config/admin_config.dart';
 import 'package:podwozka_admin/data/admin_repository.dart';
-import 'package:podwozka_admin/ui/link_opener.dart';
+import 'package:podwozka_admin/features/drivers/drivers_providers.dart';
+import 'package:podwozka_admin/ui/pdf_preview.dart';
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
@@ -106,15 +108,21 @@ DriverDocument aDocument({
   DocumentType type = DocumentType.drivingLicense,
   DocumentStatus status = DocumentStatus.uploaded,
   String contentType = 'image/jpeg',
+  DateTime? expiresOn,
+  bool withoutExpiry = false,
+  String? comment,
 }) => DriverDocument(
   id: id,
   type: type,
   status: status,
   contentType: contentType,
-  expiresOn: DateTime.utc(2030, 5, 1),
+  expiresOn: withoutExpiry ? null : (expiresOn ?? DateTime.utc(2030, 5, 1)),
   uploadedAt: DateTime.utc(2026, 12, 1, 9),
-  reviewComment: null,
+  reviewComment: comment,
 );
+
+/// „Today” of the panel tests.
+final testToday = DateTime(2026, 12, 10, 14, 30);
 
 AdminDriver aDriver({
   String userId = 'd1',
@@ -206,6 +214,9 @@ class FakeAdminRepository implements AdminRepository {
   final List<({RideFilter filter, int offset})> rideQueries = [];
   Object? failNext;
 
+  /// While set, [drivers] waits for it (a slow list request).
+  Completer<void>? driversGate;
+
   void addDrivers(List<AdminDriver> drivers) {
     for (final d in drivers) {
       driversById[d.userId] = d;
@@ -234,6 +245,7 @@ class FakeAdminRepository implements AdminRepository {
   @override
   Future<AdminDriverPage> drivers({DriverStatus? status, int offset = 0, int limit = 50}) async {
     calls.add('drivers:${status?.value}');
+    await driversGate?.future;
     _maybeFail();
     final items = driversById.values.where((d) => status == null || d.status == status).toList();
     return AdminDriverPage(items: items, total: items.length, limit: limit, offset: offset);
@@ -276,6 +288,25 @@ class FakeAdminRepository implements AdminRepository {
   }
 
   @override
+  Future<AdminDriver> rejectDocument(String userId, String documentId, String reason) async {
+    calls.add('rejectDocument:$userId:$documentId:$reason');
+    _maybeFail();
+    final current = driversById[userId]!;
+    return driversById[userId] = aDriver(
+      userId: userId,
+      name: current.fullName!,
+      status: DriverStatus.rejected,
+      reason: 'Dokument „$documentId”: $reason',
+      documents: [
+        for (final d in current.documents)
+          d.id == documentId
+              ? d.copyWith(status: DocumentStatus.rejected, reviewComment: reason)
+              : d,
+      ],
+    );
+  }
+
+  @override
   Future<RidePage> rides(RideFilter filter, {int offset = 0, int limit = 25}) async {
     rideQueries.add((filter: filter, offset: offset));
     _maybeFail();
@@ -313,7 +344,8 @@ Future<FakeAdminRepository> pumpAdminApp(
   AuthTokens? signedIn,
   FakeOidc? oidc,
   FakeAdminRepository? repository,
-  List<Uri>? openedLinks,
+  DateTime? today,
+  Duration? pollInterval,
   List<Override> extra = const [],
 }) async {
   tester.view.physicalSize = const Size(1440, 900);
@@ -328,7 +360,11 @@ Future<FakeAdminRepository> pumpAdminApp(
         tokenStorageProvider.overrideWithValue(InMemoryStorageWith(signedIn)),
         oidcClientProvider.overrideWithValue(oidc ?? FakeOidc()),
         adminRepositoryProvider.overrideWithValue(repo),
-        linkOpenerProvider.overrideWithValue((url) => openedLinks?.add(url)),
+        todayProvider.overrideWithValue(today ?? testToday),
+        if (pollInterval != null) driversPollIntervalProvider.overrideWithValue(pollInterval),
+        pdfPreviewBuilderProvider.overrideWithValue(
+          (context, url) => Center(child: Text('PODGLĄD PDF $url')),
+        ),
         ...extra,
       ],
       child: const AdminApp(),

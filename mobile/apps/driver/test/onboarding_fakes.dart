@@ -8,18 +8,26 @@ import 'package:podwozka_driver/features/onboarding/data/document_picker.dart';
 import 'package:podwozka_driver/features/onboarding/data/onboarding_repository.dart';
 import 'package:podwozka_driver/features/onboarding/providers/onboarding_controller.dart';
 
+/// The pinned „today” of the tests.
+final today = DateTime(2026, 12, 10, 14, 30);
+
 final aVehicle = Vehicle(make: 'Opel', model: 'Astra', color: 'czerwony', plate: 'KWI7A8B9');
 
-DriverDocument doc(DocumentType type, DocumentStatus status, {int minute = 0, String? comment}) =>
-    DriverDocument(
-      id: '${type.value}-$minute',
-      type: type,
-      status: status,
-      contentType: 'image/jpeg',
-      expiresOn: null,
-      uploadedAt: DateTime.utc(2026, 11, 18, 10, minute),
-      reviewComment: comment,
-    );
+DriverDocument doc(
+  DocumentType type,
+  DocumentStatus status, {
+  int minute = 0,
+  String? comment,
+  DateTime? expiresOn,
+}) => DriverDocument(
+  id: '${type.value}-$minute',
+  type: type,
+  status: status,
+  contentType: 'image/jpeg',
+  expiresOn: expiresOn,
+  uploadedAt: DateTime.utc(2026, 11, 18, 10, minute),
+  reviewComment: comment,
+);
 
 DriverProfile profile({
   DriverStatus status = DriverStatus.draft,
@@ -44,8 +52,12 @@ List<DriverDocument> allUploaded() => [
 class FakeOnboardingRepository implements OnboardingRepository {
   DriverProfile? current;
   final uploads = <(DocumentType, int, String)>[];
+
+  /// `expires_on` sent with each upload (same order as [uploads]).
+  final expiries = <DateTime?>[];
   Object? uploadError;
   int submits = 0;
+  int saves = 0;
 
   @override
   Future<DriverProfile?> myProfile() async => current;
@@ -59,20 +71,30 @@ class FakeOnboardingRepository implements OnboardingRepository {
   Future<DriverProfile> saveApplication({
     required String regionId,
     required Vehicle vehicle,
-  }) async => current = profile(documents: current?.documents ?? const []);
+  }) async {
+    saves++;
+    return current = profile(documents: current?.documents ?? const []);
+  }
 
   @override
   Future<DriverDocument> uploadDocument({
     required DocumentType type,
     required Uint8List bytes,
     required String contentType,
+    DateTime? expiresOn,
     void Function(double progress)? onProgress,
   }) async {
     final error = uploadError;
     if (error != null) throw error;
     onProgress?.call(0.5);
     uploads.add((type, bytes.length, contentType));
-    final uploaded = doc(type, DocumentStatus.uploaded, minute: uploads.length);
+    expiries.add(expiresOn);
+    final uploaded = doc(
+      type,
+      DocumentStatus.uploaded,
+      minute: uploads.length,
+      expiresOn: expiresOn,
+    );
     current = profile(status: current!.status, documents: [...current!.documents, uploaded]);
     return uploaded;
   }
@@ -86,9 +108,16 @@ class FakeOnboardingRepository implements OnboardingRepository {
 
 class FakePicker implements DocumentPicker {
   PickedDocument? next = PickedDocument(bytes: Uint8List(1234), contentType: 'image/jpeg');
+  Object? error;
+  final sources = <PickSource>[];
 
   @override
-  Future<PickedDocument?> pick(PickSource source) async => next;
+  Future<PickedDocument?> pick(PickSource source) async {
+    sources.add(source);
+    final e = error;
+    if (e != null) throw e;
+    return next;
+  }
 }
 
 /// Records requests and answers like the API / Blob Storage.

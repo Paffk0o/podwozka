@@ -13,10 +13,10 @@ Prowadzący mówił o trzech rodzajach testów. U nas to **piramida: jednostkowe
            /  \           backend: 3 scenariusze przez wiele endpointów i ról
           /----\          Flutter: 8 scenariuszy na emulatorze (4 pasażer + 4 kierowca)
          /      \         INTEGRACYJNE   średnio, wolniejsze, sprawdzają współpracę warstw
-        /--------\        backend: API + prawdziwy Postgres/Redis/WebSocket (223)
-       /          \       Flutter: testy widgetów — ekran + kontroler + fałszywe repozytorium (180)
+        /--------\        backend: API + prawdziwy Postgres/Redis/WebSocket (244)
+       /          \       Flutter: testy widgetów — ekran + kontroler + fałszywe repozytorium (208)
       /------------\      JEDNOSTKOWE    najwięcej, ułamki sekundy, czysta logika
-     /              \     backend: 372, Flutter: 282
+     /              \     backend: 380, Flutter: 317
     /________________\
 ```
 
@@ -39,24 +39,24 @@ Znaczniki są zdefiniowane w `backend/pyproject.toml` (`markers`, `--strict-mark
 
 ### Liczby
 
-Backend (stan z 2026-12-10, PR #109; `pytest` liczy przypadki z `parametrize`, więc prosty grep po `def test_` daje mniej):
+Backend (stan z 2026-12-10, PR #111; `pytest` liczy przypadki z `parametrize`, więc prosty grep po `def test_` daje mniej):
 
 | Poziom | Liczba |
 |---|---|
-| unit | 372 |
-| integration | 223 |
+| unit | 380 |
+| integration | 244 |
 | e2e | 3 |
-| **razem** | **598** |
+| **razem** | **627** |
 
-Flutter (stan z 2026-12-10, PR #109; policzone uruchomieniem `flutter test --tags unit` i `--tags widget`, bo przypadków w pętlach nie widać w grepie):
+Flutter (stan z 2026-12-10, PR #112; policzone uruchomieniem `flutter test --tags unit` i `--tags widget`, bo przypadków w pętlach nie widać w grepie):
 
 | Pakiet | unit | widget | razem |
 |---|---|---|---|
-| `packages/core` | 137 | 110 | 247 |
+| `packages/core` | 143 | 111 | 254 |
 | `apps/passenger` | 63 | 31 | 94 |
-| `apps/driver` | 47 | 23 | 70 |
-| `apps/admin_web` | 35 | 16 | 51 |
-| **razem** | **282** | **180** | **462** |
+| `apps/driver` | 68 | 32 | 100 |
+| `apps/admin_web` | 43 | 34 | 77 |
+| **razem** | **317** | **208** | **525** |
 | E2E (`integration_test`) | — | — | 8 (4 pasażer + 4 kierowca) |
 
 ---

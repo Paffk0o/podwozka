@@ -18,6 +18,7 @@ abstract interface class OnboardingRepository {
     required DocumentType type,
     required Uint8List bytes,
     required String contentType,
+    DateTime? expiresOn,
     void Function(double progress)? onProgress,
   });
   Future<DriverProfile> submit();
@@ -59,6 +60,7 @@ class ApiOnboardingRepository implements OnboardingRepository {
     required DocumentType type,
     required Uint8List bytes,
     required String contentType,
+    DateTime? expiresOn,
     void Function(double progress)? onProgress,
   }) async {
     final driver = _api.getDriverApi();
@@ -67,6 +69,7 @@ class ApiOnboardingRepository implements OnboardingRepository {
         type: type,
         contentType: contentType,
         sizeBytes: bytes.length,
+        expiresOn: expiresOn,
       ),
     )).data!;
     await _blobDio.put<void>(

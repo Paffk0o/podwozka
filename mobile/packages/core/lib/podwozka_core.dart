@@ -16,6 +16,7 @@ export 'src/auth/password_oidc_client.dart';
 export 'src/auth/registration.dart';
 export 'src/auth/token_storage.dart';
 export 'src/config/app_config.dart';
+export 'src/format/document_expiry.dart';
 export 'src/format/formatters.dart';
 export 'src/location/location_service.dart';
 export 'src/map/geo.dart';

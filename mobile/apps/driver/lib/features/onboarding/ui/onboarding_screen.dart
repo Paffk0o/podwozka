@@ -5,6 +5,7 @@ import 'package:podwozka_core/podwozka_core.dart';
 
 import '../data/document_picker.dart';
 import '../providers/onboarding_controller.dart';
+import 'expiry_dialog.dart';
 
 /// Driver application: vehicle + region → four document photos → submit → status.
 class OnboardingScreen extends ConsumerWidget {
@@ -51,9 +52,34 @@ class _Body extends ConsumerWidget {
     }
   }
 
+  /// Asks for the expiry date first; backing out of the date picker sends nothing.
+  Future<void> _add(
+    BuildContext context,
+    WidgetRef ref,
+    DocumentType type,
+    PickSource source,
+  ) async {
+    final controller = ref.read(onboardingProvider.notifier);
+    DateTime? expiresOn;
+    var indefinite = false;
+    if (expiryRuleFor(type) != ExpiryRule.none) {
+      final today = ref.read(todayProvider);
+      final answer = await askExpiry(context, type, today);
+      if (answer == null) return;
+      expiresOn = answer.date;
+      indefinite = answer.indefinite;
+    }
+    if (!context.mounted) return;
+    await _run(
+      context,
+      () => controller.addDocument(type, source, expiresOn: expiresOn, indefinite: indefinite),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = state.profile;
+    final today = ref.watch(todayProvider);
     final status = applicationStatusText(profile);
     final editable = isEditable(profile);
     final controller = ref.read(onboardingProvider.notifier);
@@ -95,7 +121,8 @@ class _Body extends ConsumerWidget {
                   document: latestDocuments(profile)[type],
                   upload: state.uploads[type],
                   enabled: profile != null && editable,
-                  onPick: (source) => _run(context, () => controller.addDocument(type, source)),
+                  today: today,
+                  onPick: (source) => _add(context, ref, type, source),
                 ),
               ),
             const SizedBox(height: Space.lg),
@@ -302,6 +329,7 @@ class _DocumentTile extends StatelessWidget {
     required this.document,
     required this.upload,
     required this.enabled,
+    required this.today,
     required this.onPick,
   });
 
@@ -309,7 +337,18 @@ class _DocumentTile extends StatelessWidget {
   final DriverDocument? document;
   final DocumentUpload? upload;
   final bool enabled;
+  final DateTime today;
   final void Function(PickSource source) onPick;
+
+  bool _expired(DriverDocument doc) {
+    final expiresOn = doc.expiresOn;
+    return expiresOn != null && classifyExpiry(expiresOn, today).state == ExpiryState.expired;
+  }
+
+  String _withExpiry(String base, DriverDocument doc) {
+    final expiry = expiryLabel(doc, today);
+    return expiry == null ? base : '$base. $expiry';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -319,14 +358,23 @@ class _DocumentTile extends StatelessWidget {
     final (rowStatus, label) = switch (doc?.status) {
       _ when upload != null && upload.inProgress => (DocumentRowStatus.uploading, 'Wysyłanie…'),
       _ when upload?.error != null => (DocumentRowStatus.problem, upload!.error!),
-      DocumentStatus.accepted => (DocumentRowStatus.accepted, 'Zaakceptowany'),
-      DocumentStatus.uploaded => (DocumentRowStatus.added, 'Dodany'),
+      DocumentStatus.accepted => (
+        _expired(doc!) ? DocumentRowStatus.problem : DocumentRowStatus.accepted,
+        _withExpiry('Zaakceptowany', doc),
+      ),
+      DocumentStatus.uploaded => (
+        _expired(doc!) ? DocumentRowStatus.problem : DocumentRowStatus.added,
+        _withExpiry('Dodany', doc),
+      ),
       DocumentStatus.rejected => (
         DocumentRowStatus.problem,
-        'Odrzucony${doc?.reviewComment == null ? '' : ': ${doc!.reviewComment}'} — dodaj ponownie',
+        doc?.reviewComment == null
+            ? 'Odrzucony — wymień ten dokument'
+            : 'Odrzucony. Powód: ${doc!.reviewComment}. Wymień ten dokument.',
       ),
       _ => (DocumentRowStatus.missing, 'Brakuje'),
     };
+    final canPickPdf = type != DocumentType.driverPhoto;
     return DocumentRow(
       title: documentLabel(type),
       hint: documentHint(type),
@@ -342,9 +390,11 @@ class _DocumentTile extends StatelessWidget {
                 foregroundColor: scheme.onSecondaryContainer,
               ),
               onSelected: onPick,
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: PickSource.camera, child: Text('Zrób zdjęcie')),
-                PopupMenuItem(value: PickSource.gallery, child: Text('Wybierz z galerii')),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: PickSource.camera, child: Text('Zrób zdjęcie')),
+                const PopupMenuItem(value: PickSource.gallery, child: Text('Wybierz z galerii')),
+                if (canPickPdf)
+                  const PopupMenuItem(value: PickSource.pdf, child: Text('Wybierz plik PDF')),
               ],
             )
           : null,

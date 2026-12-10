@@ -6,6 +6,8 @@ import 'package:podwozka_core/podwozka_core.dart';
 import 'app.dart';
 import 'auth/browser_environment_web.dart';
 import 'bootstrap.dart';
+import 'ui/pdf_preview.dart';
+import 'ui/pdf_preview_web.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,5 +16,11 @@ Future<void> main() async {
     browser: const WebBrowserEnvironment(),
     httpClient: http.Client(),
   );
-  runApp(ProviderScope(retry: noAutoRetry, overrides: overrides, child: const AdminApp()));
+  runApp(
+    ProviderScope(
+      retry: noAutoRetry,
+      overrides: [...overrides, pdfPreviewBuilderProvider.overrideWithValue(browserPdfPreview)],
+      child: const AdminApp(),
+    ),
+  );
 }

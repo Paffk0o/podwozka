@@ -55,13 +55,7 @@ void main() {
     });
 
     testWidgets('details show data, vehicle, region and document previews', (tester) async {
-      final links = <Uri>[];
-      final repo = await pumpAdminApp(
-        tester,
-        signedIn: tokensWith(),
-        repository: repoWith(),
-        openedLinks: links,
-      );
+      final repo = await pumpAdminApp(tester, signedIn: tokensWith(), repository: repoWith());
 
       expect(find.text('Wybierz wniosek z listy.'), findsOneWidget);
       await tester.tap(find.text('Piotr Nowak'));
@@ -76,19 +70,25 @@ void main() {
       expect(repo.calls, containsAll(['documentUrl:doc1', 'documentUrl:doc2']));
       expect(repo.calls, isNot(contains('documentUrl:doc3')), reason: 'nothing to show yet');
 
-      // Image → large preview dialog with a link to a new tab.
+      // Image → large preview dialog inside the panel (no new tab).
       await tester.tap(find.byType(Image).first);
       await tester.pumpAndSettle();
-      expect(find.text('Otwórz w nowej karcie'), findsOneWidget);
-      await tester.tap(find.text('Otwórz w nowej karcie'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.textContaining('nowej karcie'), findsNothing);
       await tester.tap(find.text('Zamknij'));
       await tester.pumpAndSettle();
-      expect(links.single.path, endsWith('/doc1'));
+      expect(find.byType(AlertDialog), findsNothing);
 
-      // PDF → opened in a new tab directly.
-      await tester.tap(find.text('Otwórz plik w nowej karcie'));
+      // PDF → preview in a dialog inside the panel, from the same SAS link.
+      await tester.tap(find.text('Podgląd PDF'));
       await tester.pumpAndSettle();
-      expect(links.last.path, endsWith('/doc2'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.textContaining('PODGLĄD PDF http://localhost:10000'), findsOneWidget);
+      expect(find.textContaining('/doc2?sig=x'), findsOneWidget);
+      expect(find.textContaining('nowej karcie'), findsNothing);
+      await tester.tap(find.text('Zamknij'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
     });
 
     testWidgets('approve asks for confirmation, then refreshes list and details', (tester) async {

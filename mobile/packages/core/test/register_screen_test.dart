@@ -15,6 +15,7 @@ import 'fake_http.dart';
 Future<({FakeLoginController auth, FakeHttp http})> pumpRegister(
   WidgetTester tester, {
   FakeHttp? http,
+  RegisterRequestSignupAppEnum signupApp = RegisterRequestSignupAppEnum.driver,
 }) async {
   final fakeHttp = http ?? FakeHttp(status: 201, json: {'user_id': 'u-1'});
   final auth = FakeLoginController();
@@ -24,8 +25,11 @@ Future<({FakeLoginController auth, FakeHttp http})> pumpRegister(
     routes: [
       GoRoute(
         path: AuthRoutes.register,
-        builder: (_, _) =>
-            const RegisterScreen(title: 'Załóż konto', subtitle: 'Kilka danych i jedziesz.'),
+        builder: (_, _) => RegisterScreen(
+          title: 'Załóż konto',
+          subtitle: 'Kilka danych i jedziesz.',
+          signupApp: signupApp,
+        ),
       ),
       GoRoute(path: AuthRoutes.login, builder: (_, _) => const Text('EKRAN LOGOWANIA')),
     ],
@@ -112,8 +116,22 @@ void main() {
       expect(request.body, contains('"email":"Anna@Example.pl"'));
       expect(request.body, contains('"first_name":"Anna"'));
       expect(request.body, contains('"phone":"+48600100200"'));
+      expect(request.body, contains('"signup_app":"driver"'));
       expect(auth.calls, [('Anna@Example.pl', 'Haslo1234')]);
       expect(find.byType(InlineMessage), findsNothing);
+    });
+
+    testWidgets('the passenger app sends signup_app=passenger', (tester) async {
+      final (:auth, :http) = await pumpRegister(
+        tester,
+        signupApp: RegisterRequestSignupAppEnum.passenger,
+      );
+
+      await fillValid(tester);
+      await submit(tester);
+
+      expect(http.requests.single.body, contains('"signup_app":"passenger"'));
+      expect(auth.calls, hasLength(1));
     });
 
     testWidgets('an empty phone is rejected and nothing is sent', (tester) async {

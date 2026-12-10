@@ -292,6 +292,7 @@ void main() {
           'first_name': 'Anna',
           'last_name': 'Nowak',
           'phone': '+48600100200',
+          'signup_app': 'passenger',
         },
       ]);
       expect(server.accounts.keys, [_email]);

@@ -23,7 +23,6 @@ dependencies:
     path: ../../packages/api_client
   podwozka_core:
     path: ../../packages/core
-  url_launcher: ^6.3.3
   web: ^1.1.1
 
 dev_dependencies:
