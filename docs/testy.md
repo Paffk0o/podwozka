@@ -1,6 +1,6 @@
 # Testy w Podwózce — ściąga na obronę
 
-Dokument opisuje, jakie mamy testy, czym się różnią i co z nich wynika. Testy z podziałem na poziomy są w PR #101 (backend, gałąź `test/backend-piramida`) i PR #102 (Flutter, gałąź `test/flutter-piramida`). Zakres: `backend/tests/`, `mobile/packages/core/test`, `mobile/apps/*/test`, `mobile/apps/*/integration_test`.
+Dokument opisuje, jakie mamy testy, czym się różnią i co z nich wynika. Testy z podziałem na poziomy są w PR #101 (backend, gałąź `test/backend-piramida`) i PR #102 (Flutter, gałąź `test/flutter-piramida`); testy rejestracji i logowania w aplikacji — PR #109. Zakres: `backend/tests/`, `mobile/packages/core/test`, `mobile/apps/*/test`, `mobile/apps/*/integration_test`.
 
 Prowadzący mówił o trzech rodzajach testów. U nas to **piramida: jednostkowe → integracyjne → end-to-end** (część 1). Osobno, poza piramidą, działają **kontrole jakości** (lint, typy, analiza, Quality Gate — część 2).
 
@@ -11,12 +11,12 @@ Prowadzący mówił o trzech rodzajach testów. U nas to **piramida: jednostkowe
 ```
             /\            E2E            najmniej, najwolniejsze, najbliżej użytkownika
            /  \           backend: 3 scenariusze przez wiele endpointów i ról
-          /----\          Flutter: 4 scenariusze na emulatorze (2 pasażer + 2 kierowca)
+          /----\          Flutter: 8 scenariuszy na emulatorze (4 pasażer + 4 kierowca)
          /      \         INTEGRACYJNE   średnio, wolniejsze, sprawdzają współpracę warstw
-        /--------\        backend: API + prawdziwy Postgres/Redis/WebSocket (179)
-       /          \       Flutter: testy widgetów — ekran + kontroler + fałszywe repozytorium (118)
+        /--------\        backend: API + prawdziwy Postgres/Redis/WebSocket (223)
+       /          \       Flutter: testy widgetów — ekran + kontroler + fałszywe repozytorium (180)
       /------------\      JEDNOSTKOWE    najwięcej, ułamki sekundy, czysta logika
-     /              \     backend: 286, Flutter: 238
+     /              \     backend: 372, Flutter: 282
     /________________\
 ```
 
@@ -39,27 +39,25 @@ Znaczniki są zdefiniowane w `backend/pyproject.toml` (`markers`, `--strict-mark
 
 ### Liczby
 
-Backend (źródło: PR #101; `pytest` liczy przypadki z `parametrize`, więc prosty grep po `def test_` daje mniej — na gałęzi jest 255 funkcji `def test_` w 41 plikach):
+Backend (stan z 2026-12-10, PR #109; `pytest` liczy przypadki z `parametrize`, więc prosty grep po `def test_` daje mniej):
 
 | Poziom | Liczba |
 |---|---|
-| unit | 286 |
-| integration | 179 |
+| unit | 372 |
+| integration | 223 |
 | e2e | 3 |
-| **razem** | **468** |
+| **razem** | **598** |
 
-Flutter (policzone z gałęzi `test/flutter-piramida` po `@Tags` i `test(`/`testWidgets(`; przypadki w pętlach, np. `phone_layout_test.dart` = 8, dają się policzyć dopiero uruchomieniem — liczby końcowe zgodne z PR #102):
+Flutter (stan z 2026-12-10, PR #109; policzone uruchomieniem `flutter test --tags unit` i `--tags widget`, bo przypadków w pętlach nie widać w grepie):
 
 | Pakiet | unit | widget | razem |
 |---|---|---|---|
-| `packages/core` | 93 | 50 | 143 |
-| `apps/passenger` | 63 | 30 | 93 |
-| `apps/driver` | 47 | 22 | 69 |
+| `packages/core` | 137 | 110 | 247 |
+| `apps/passenger` | 63 | 31 | 94 |
+| `apps/driver` | 47 | 23 | 70 |
 | `apps/admin_web` | 35 | 16 | 51 |
-| **razem** | **238** | **118** | **356** |
-| E2E (`integration_test`) | — | — | 4 (2 pasażer + 2 kierowca) |
-
-Uwagi o liczeniu: `core` unit (93), `core` widget (50), `driver` unit (47), `admin` unit/widget (35/16) i `passenger` unit (63) zgadzają się z grepem co do sztuki. Dla `passenger` widget grep daje 23, a PR podaje 30, bo `phone_layout_test.dart` ma 2 deklaracje `testWidgets` w pętli (telefony × klawiatura 0/300 dp × 2 ekrany = 8 przypadków). Dla `driver` widget grep daje 19 wobec 22 w PR (przypadki generowane pętlą). Przyjmujemy liczby z PR #102.
+| **razem** | **282** | **180** | **462** |
+| E2E (`integration_test`) | — | — | 8 (4 pasażer + 4 kierowca) |
 
 ---
 
@@ -80,12 +78,12 @@ To **nie** jest piramida testów. Te narzędzia nie uruchamiają scenariuszy —
 | **SonarQube Cloud (Quality Gate)** | `sonar` | błędy, „code smells”, podatności, duplikaty, spadek pokrycia na nowym kodzie; bez `SONAR_TOKEN` job się wywala (poza PR z forka i Dependabotem) |
 | **Bicep build, testy skryptów Keycloaka** | `infra` | błędy w infrastrukturze jako kodzie |
 
-Pokrycie (stan z PR-ów #101 i #102):
+Pokrycie (backend, core, pasażer i kierowca: 2026-12-10, PR #109; admin: PR #102):
 
 | Obszar | Pokrycie |
 |---|---|
 | backend | 97% (linie + gałęzie; `branch = true` w `pyproject.toml`) |
-| Flutter `core` | 84,7% |
+| Flutter `core` | 89,2% |
 | Flutter pasażer | ok. 75% |
 | Flutter kierowca | ok. 78% |
 | Flutter admin | 98,6% |
@@ -191,6 +189,18 @@ Wniosek: telefon pasażera widzi tylko przypisany kierowca (RODO, PR #92) — ta
 | Flutter: `packages/core/test/api_interceptor_test.dart` | U | nagłówek Bearer, jednokrotne ponowienie po 401 | `a second 401 is returned to the caller instead of looping` |
 | Flutter: `apps/admin_web/test/auth_test.dart` (26) | U | OIDC z PKCE S256 w panelu admina | `authorization URL uses PKCE S256, state and Polish login page` |
 
+**Rejestracja i logowanie hasłem w aplikacji (#105–#107, testy #109)**
+
+| Plik | Poz. | Co sprawdza | Czego dowodzi |
+|---|---|---|---|
+| `test_auth_register_rules.py`, `test_auth_register_keycloak_errors.py` | U | walidacja danych, tłumaczenie błędów Keycloaka (sieć, timeout, zła odpowiedź) | awaria Keycloaka to zawsze kontrolowany błąd, bez hasła i adresu hosta w treści |
+| `test_auth_register_api.py`, `test_auth_register_hardening.py` | I | duplikat e-maila i telefonu → 409, złe dane → 422, awaria Keycloaka → 503 bez wiersza w bazie, limit prób | `test_register_422_never_echoes_password_or_input` |
+| `test_keycloak_realm_default_roles.py` | U | domyślne role realmu | nowe konto jest tylko pasażerem; rolę `driver` nadaje wyłącznie admin po zatwierdzeniu wniosku |
+| `test_demo_flow_register_smoke.py` | U | smoke test ze skryptu `demo_flow.py` | nie wypisuje haseł i nigdy nie usuwa cudzego konta |
+| Flutter: `packages/core/test/register_screen*_test.dart`, `credentials_login_screen*_test.dart` | W | komunikaty błędów, blokada przycisku podczas wysyłania, ponowienie | podwójne kliknięcie nie wysyła dwóch żądań |
+| Flutter: `packages/core/test/auth_navigation_flow_test.dart`, `auth_controller_test.dart` | W / U | prawdziwy router i sesja: przejście po sukcesie, powrót po wylogowaniu | nieudane logowanie nie wpuszcza do aplikacji |
+| Flutter: `apps/{passenger,driver}/integration_test/registration_flow_test.dart` | E | rejestracja → ekran główny → wylogowanie → logowanie tym samym hasłem | pasażer trafia na mapę, świeży kierowca na wniosek |
+
 ### 3.10 Admin
 
 | Plik | Poz. | Co sprawdza | Czego dowodzi |
@@ -241,6 +251,11 @@ Najlepsze historie na obronę. Schemat: problem → test → wniosek.
    - Testy: backend `test_card_order_rejected_more_than_4_days_ahead`, `test_card_order_accepted_within_the_4_day_hold_window`, `test_card_horizon_boundary_is_exactly_the_hold_window`; Flutter `card: up to 4 days is fine, beyond is refused`.
    - Wniosek: ta sama reguła jest sprawdzana po obu stronach i na samej granicy.
 6. **Wyścigi po stronie aplikacji (PR #87).** `ride_state_races_test.dart` i `work_state_races_test.dart`: `an older answer does not overwrite a newer one`, `the next account does not see the previous one` — spóźniona odpowiedź REST nie nadpisuje nowszego stanu, a nowe konto nie widzi stanu poprzedniego.
+7. **Hasło w odpowiedzi błędu (PR #109).**
+   - Problem: przy błędnych danych rejestracji API odsyłało w odpowiedzi 422 to, co dostało — także hasło (domyślne zachowanie FastAPI).
+   - Test: `test_register_422_never_echoes_password_or_input` — na starym kodzie pada.
+   - Poprawka: własna obsługa błędów walidacji w `backend/app/main.py` zwraca tylko `loc`, `msg` i `type`.
+   - Wniosek: zwykły test „zwraca 422” tego nie widział; trzeba sprawdzać też, **czego** w odpowiedzi nie ma.
 
 ---
 
@@ -264,11 +279,21 @@ flutter test --tags unit
 flutter test --tags widget
 flutter test --coverage
 flutter test integration_test/ride_flow_test.dart -d emulator-5554   # E2E na emulatorze
+flutter test integration_test/registration_flow_test.dart -d emulator-5554   # E2E rejestracji
 flutter test tool/e2e_host_test.dart       # te same E2E bez emulatora, na komputerze
+flutter test tool/e2e_registration_host_test.dart   # E2E rejestracji bez emulatora
 cd mobile && flutter analyze && dart format --set-exit-if-changed .
 ```
 
-`tool/e2e_host_test.dart` jest poza `test/`, więc zwykłe `flutter test` go nie uruchamia.
+Pliki `tool/e2e_*.dart` są poza `test/`, więc zwykłe `flutter test` ich nie uruchamia.
+
+Smoke test rejestracji na stagingu (z katalogu głównego; prawdziwe API i Keycloak):
+
+```
+uv run --project backend python scripts/demo_flow.py --register-smoke --api <API_URL> --keycloak <KEYCLOAK_URL>
+```
+
+Zakłada losowe konto, loguje się hasłem w obu aplikacjach i sprawdza `/me`. Z ustawionym `DEMO_KEYCLOAK_BACKEND_SECRET` usuwa po sobie konto z Keycloaka (tylko to, które samo założyło); wiersz w tabeli `users` zostaje, bo API nie ma jeszcze usuwania kont.
 
 W CI (`.github/workflows/ci.yml`):
 
@@ -295,7 +320,7 @@ Padał na starym kodzie (przed PR #100) i przechodzi po poprawce. Test, który n
 Mówi, że prawie każda linia i gałąź została wykonana przez jakiś test. Nie mówi, że asercje są trafne ani że nie ma wyścigów. Dlatego obok pokrycia mamy testy na konkretne ryzyka (wyścigi, N+1, webhook) i nie piszemy testów „pod pokrycie”.
 
 **Dlaczego tyle testów jednostkowych, a tak mało E2E?**
-Piramida: jednostkowe są tanie i precyzyjne, E2E wolne i kruche. Główne ścieżki pilnują 3 E2E w backendzie i 4 na emulatorze, a szczegóły — setki szybkich testów.
+Piramida: jednostkowe są tanie i precyzyjne, E2E wolne i kruche. Główne ścieżki pilnują 3 E2E w backendzie i 8 na emulatorze, a szczegóły — setki szybkich testów.
 
 **Czy testy poza testami to też „testowanie”?**
 Tak, ale innego rodzaju: ruff, mypy, `flutter analyze`, Quality Gate to analiza statyczna — wykrywają błędy bez uruchamiania scenariuszy. Razem z testami dynamicznymi dają pełny obraz (część 2).
@@ -304,4 +329,4 @@ Tak, ale innego rodzaju: ruff, mypy, `flutter analyze`, Quality Gate to analiza 
 Job `contract` w CI regeneruje `openapi.json` i klienta Darta i porównuje z commitem; rozjazd = czerwone CI, PR nie przejdzie.
 
 **Czego nie testujecie?**
-Prawdziwego Stripe, FCM i Keycloaka w testach automatycznych (są fałszywe); E2E na emulatorze nie biegną w CI; pokrycie aplikacji pasażera i kierowcy to ok. 75–78%. Płatności i push sprawdziliśmy ręcznie na stagingu.
+Prawdziwego Stripe, FCM i Keycloaka w testach automatycznych (są fałszywe); E2E na emulatorze nie biegną w CI; pokrycie aplikacji pasażera i kierowcy to ok. 75–78%. Płatności i push sprawdziliśmy ręcznie na stagingu, a rejestrację z prawdziwym Keycloakiem sprawdza tam smoke test (uruchamiany ręcznie).
