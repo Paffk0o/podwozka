@@ -9,6 +9,7 @@ All URIs are relative to *http://localhost*
 
 Method | HTTP request | Description
 ------------- | ------------- | -------------
+[**adminAcceptDocument**](AdminApi.md#adminacceptdocument) | **POST** /admin/drivers/{user_id}/documents/{document_id}/accept | Zaakceptuj wymianę dokumentu kierowcy
 [**adminApproveDriver**](AdminApi.md#adminapprovedriver) | **POST** /admin/drivers/{user_id}/approve | Zatwierdź kierowcę (nadaje rolę driver w Keycloaku)
 [**adminCreateRegion**](AdminApi.md#admincreateregion) | **POST** /admin/regions | Dodaj region (granica GeoJSON)
 [**adminCreateTariff**](AdminApi.md#admincreatetariff) | **POST** /admin/regions/{region_id}/tariffs | Nowa wersja cennika (zamyka poprzednią)
@@ -23,6 +24,51 @@ Method | HTTP request | Description
 [**adminSuspendDriver**](AdminApi.md#adminsuspenddriver) | **POST** /admin/drivers/{user_id}/suspend | Zawieś kierowcę
 [**adminUpdateRegion**](AdminApi.md#adminupdateregion) | **PATCH** /admin/regions/{region_id} | Edytuj region
 
+
+# **adminAcceptDocument**
+> AdminDriver adminAcceptDocument(userId, documentId)
+
+Zaakceptuj wymianę dokumentu kierowcy
+
+Dla zatwierdzonego lub zawieszonego kierowcy: oczekujący, niewygasły dokument staje się obowiązujący, a poprzedni dokument tego typu jest wycofany.
+
+### Example
+```dart
+import 'package:podwozka_api/api.dart';
+
+final api = PodwozkaApi().getAdminApi();
+final String userId = userId_example; // String | 
+final String documentId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
+
+try {
+    final response = api.adminAcceptDocument(userId, documentId);
+    print(response);
+} on DioException catch (e) {
+    print('Exception when calling AdminApi->adminAcceptDocument: $e\n');
+}
+```
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **userId** | **String**|  | 
+ **documentId** | **String**|  | 
+
+### Return type
+
+[**AdminDriver**](AdminDriver.md)
+
+### Authorization
+
+[HTTPBearer](../README.md#HTTPBearer)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
 # **adminApproveDriver**
 > AdminDriver adminApproveDriver(userId)
@@ -234,7 +280,7 @@ Name | Type | Description  | Notes
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
 # **adminListDrivers**
-> AdminDriverPage adminListDrivers(status, regionId, limit, offset)
+> AdminDriverPage adminListDrivers(status, regionId, documentsToReview, limit, offset)
 
 Kierowcy / wnioski
 
@@ -245,11 +291,12 @@ import 'package:podwozka_api/api.dart';
 final api = PodwozkaApi().getAdminApi();
 final DriverStatus status = ; // DriverStatus | 
 final String regionId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
+final bool documentsToReview = true; // bool | Tylko zatwierdzeni i zawieszeni kierowcy z oczekującym (wysłanym) dokumentem do sprawdzenia, np. wymianą po zatwierdzeniu
 final int limit = 56; // int | 
 final int offset = 56; // int | 
 
 try {
-    final response = api.adminListDrivers(status, regionId, limit, offset);
+    final response = api.adminListDrivers(status, regionId, documentsToReview, limit, offset);
     print(response);
 } on DioException catch (e) {
     print('Exception when calling AdminApi->adminListDrivers: $e\n');
@@ -262,6 +309,7 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **status** | [**DriverStatus**](.md)|  | [optional] 
  **regionId** | **String**|  | [optional] 
+ **documentsToReview** | **bool**| Tylko zatwierdzeni i zawieszeni kierowcy z oczekującym (wysłanym) dokumentem do sprawdzenia, np. wymianą po zatwierdzeniu | [optional] [default to false]
  **limit** | **int**|  | [optional] [default to 50]
  **offset** | **int**|  | [optional] [default to 0]
 
@@ -416,7 +464,7 @@ Name | Type | Description  | Notes
 
 Odrzuć jeden dokument kierowcy
 
-Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim.
+Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim. Oczekującą wymianę dokumentu zatwierdzonego lub zawieszonego kierowcy też można odrzucić: status kierowcy się nie zmienia, a dotychczasowy dokument nadal obowiązuje.
 
 ### Example
 ```dart

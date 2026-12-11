@@ -55,6 +55,7 @@ async def claim(session: AsyncSession, driver: DriverProfile, ride_id: uuid.UUID
     profile = await drivers_service.get_profile(session, driver_id, for_update=True)
     if profile is None or profile.status != DriverStatus.APPROVED:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Konto kierowcy nie jest aktywne")
+    await drivers_service.require_valid_documents(session, driver_id)
     ride = await service.get_ride_for_update(session, ride_id)
     if ride is None or ride.region_id != region_id or ride.scheduled_at is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Reservation not found")

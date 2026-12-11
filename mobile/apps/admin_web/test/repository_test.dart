@@ -85,6 +85,7 @@ void main() {
       expect(page.items.single.fullName, 'Piotr Nowak');
       expect(adapter.requests.single.uri.queryParameters, {
         'status': 'pending',
+        'documents_to_review': 'false',
         'limit': '100',
         'offset': '0',
       });
