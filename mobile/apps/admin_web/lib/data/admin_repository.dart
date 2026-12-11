@@ -42,13 +42,20 @@ class RideFilter {
 /// Everything the admin panel asks the API for. An interface so screens and providers are
 /// tested with an in-memory fake instead of HTTP.
 abstract interface class AdminRepository {
-  Future<AdminDriverPage> drivers({DriverStatus? status, int offset = 0, int limit = 50});
+  /// [documentsToReview]: approved / suspended drivers with a replacement document waiting.
+  Future<AdminDriverPage> drivers({
+    DriverStatus? status,
+    bool documentsToReview = false,
+    int offset = 0,
+    int limit = 50,
+  });
   Future<AdminDriver> driver(String userId);
   Future<SignedUrl> documentUrl(String userId, String documentId);
   Future<AdminDriver> approve(String userId);
   Future<AdminDriver> reject(String userId, String reason);
   Future<AdminDriver> suspend(String userId, String reason);
   Future<AdminDriver> rejectDocument(String userId, String documentId, String reason);
+  Future<AdminDriver> acceptDocument(String userId, String documentId);
 
   Future<RidePage> rides(RideFilter filter, {int offset = 0, int limit = 25});
 
@@ -62,8 +69,17 @@ class ApiAdminRepository implements AdminRepository {
   final AdminApi _api;
 
   @override
-  Future<AdminDriverPage> drivers({DriverStatus? status, int offset = 0, int limit = 50}) async =>
-      (await _api.adminListDrivers(status: status, offset: offset, limit: limit)).data!;
+  Future<AdminDriverPage> drivers({
+    DriverStatus? status,
+    bool documentsToReview = false,
+    int offset = 0,
+    int limit = 50,
+  }) async => (await _api.adminListDrivers(
+    status: status,
+    documentsToReview: documentsToReview,
+    offset: offset,
+    limit: limit,
+  )).data!;
 
   @override
   Future<AdminDriver> driver(String userId) async =>
@@ -96,6 +112,10 @@ class ApiAdminRepository implements AdminRepository {
         documentId: documentId,
         reasonRequest: ReasonRequest(reason: reason),
       )).data!;
+
+  @override
+  Future<AdminDriver> acceptDocument(String userId, String documentId) async =>
+      (await _api.adminAcceptDocument(userId: userId, documentId: documentId)).data!;
 
   @override
   Future<RidePage> rides(RideFilter filter, {int offset = 0, int limit = 25}) async =>

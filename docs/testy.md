@@ -13,10 +13,10 @@ Prowadzący mówił o trzech rodzajach testów. U nas to **piramida: jednostkowe
            /  \           backend: 3 scenariusze przez wiele endpointów i ról
           /----\          Flutter: 8 scenariuszy na emulatorze (4 pasażer + 4 kierowca)
          /      \         INTEGRACYJNE   średnio, wolniejsze, sprawdzają współpracę warstw
-        /--------\        backend: API + prawdziwy Postgres/Redis/WebSocket (244)
-       /          \       Flutter: testy widgetów — ekran + kontroler + fałszywe repozytorium (208)
+        /--------\        backend: API + prawdziwy Postgres/Redis/WebSocket (264)
+       /          \       Flutter: testy widgetów — ekran + kontroler + fałszywe repozytorium (239)
       /------------\      JEDNOSTKOWE    najwięcej, ułamki sekundy, czysta logika
-     /              \     backend: 380, Flutter: 317
+     /              \     backend: 380, Flutter: 331
     /________________\
 ```
 
@@ -44,9 +44,9 @@ Backend (stan z 2026-12-10, PR #111; `pytest` liczy przypadki z `parametrize`, w
 | Poziom | Liczba |
 |---|---|
 | unit | 380 |
-| integration | 244 |
+| integration | 264 |
 | e2e | 3 |
-| **razem** | **627** |
+| **razem** | **647** |
 
 Flutter (stan z 2026-12-10, PR #112; policzone uruchomieniem `flutter test --tags unit` i `--tags widget`, bo przypadków w pętlach nie widać w grepie):
 
@@ -54,9 +54,9 @@ Flutter (stan z 2026-12-10, PR #112; policzone uruchomieniem `flutter test --tag
 |---|---|---|---|
 | `packages/core` | 143 | 111 | 254 |
 | `apps/passenger` | 63 | 31 | 94 |
-| `apps/driver` | 68 | 32 | 100 |
-| `apps/admin_web` | 43 | 34 | 77 |
-| **razem** | **317** | **208** | **525** |
+| `apps/driver` | 82 | 49 | 131 |
+| `apps/admin_web` | 43 | 48 | 91 |
+| **razem** | **331** | **239** | **570** |
 | E2E (`integration_test`) | — | — | 8 (4 pasażer + 4 kierowca) |
 
 ---

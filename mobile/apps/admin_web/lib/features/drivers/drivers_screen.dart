@@ -37,7 +37,9 @@ class _DriversScreenState extends ConsumerState<DriversScreen> {
   }
 
   void _refresh() {
-    ref.invalidate(driversProvider);
+    ref
+      ..invalidate(driversProvider)
+      ..invalidate(documentsToReviewCountProvider);
     final selected = ref.read(selectedDriverProvider);
     if (selected != null) ref.invalidate(driverDetailProvider(selected));
   }
@@ -98,18 +100,32 @@ class _StatusFilter extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(driverStatusFilterProvider);
+    final review = ref.watch(documentsToReviewFilterProvider);
+    final count = ref.watch(documentsToReviewCountProvider).value;
     return Wrap(
       spacing: Space.xs,
       children: [
         for (final (status, label) in _options)
           ChoiceChip(
             label: Text(label),
-            selected: current == status,
+            selected: !review && current == status,
             onSelected: (_) {
+              ref.read(documentsToReviewFilterProvider.notifier).select(false);
               ref.read(driverStatusFilterProvider.notifier).select(status);
               ref.read(selectedDriverProvider.notifier).select(null);
             },
           ),
+        ChoiceChip(
+          avatar: const Icon(Icons.fact_check_outlined, size: 18),
+          label: Text(
+            count == null ? 'Dokumenty do sprawdzenia' : 'Dokumenty do sprawdzenia ($count)',
+          ),
+          selected: review,
+          onSelected: (_) {
+            ref.read(documentsToReviewFilterProvider.notifier).select(true);
+            ref.read(selectedDriverProvider.notifier).select(null);
+          },
+        ),
       ],
     );
   }
@@ -126,8 +142,10 @@ class _DriverList extends ConsumerWidget {
       onRetry: () => ref.invalidate(driversProvider),
       data: (page) {
         if (page.items.isEmpty) {
-          return const StateView.empty(
-            message: 'Brak wniosków o tym statusie.',
+          return StateView.empty(
+            message: ref.watch(documentsToReviewFilterProvider)
+                ? 'Brak dokumentów do sprawdzenia.'
+                : 'Brak wniosków o tym statusie.',
             icon: Icons.badge_outlined,
           );
         }
@@ -226,12 +244,14 @@ class DriverDetails extends ConsumerWidget {
             spacing: Space.md,
             runSpacing: Space.md,
             children: [
-              for (final document in driver.documents)
+              for (final document in orderedDocuments(driver))
                 DocumentCard(
                   key: ValueKey(document.id),
                   userId: driver.userId,
                   document: document,
-                  canReject: canRejectDocument(driver.status, document.status),
+                  canReject: canRejectAnyDocument(driver.status, document.status),
+                  canAccept: canAcceptDocument(driver.status, document.status),
+                  roleLabel: documentRoleLabel(driver, document),
                 ),
             ],
           ),
@@ -410,6 +430,8 @@ class DocumentCard extends ConsumerStatefulWidget {
     required this.userId,
     required this.document,
     this.canReject = false,
+    this.canAccept = false,
+    this.roleLabel,
     super.key,
   });
 
@@ -417,12 +439,31 @@ class DocumentCard extends ConsumerStatefulWidget {
   final DriverDocument document;
   final bool canReject;
 
+  /// „Zaakceptuj” (a replacement document of an approved / suspended driver).
+  final bool canAccept;
+
+  /// „Obowiązujący” / „Nowy, do sprawdzenia” when the driver has two documents of this type.
+  final String? roleLabel;
+
   @override
   ConsumerState<DocumentCard> createState() => _DocumentCardState();
 }
 
 class _DocumentCardState extends ConsumerState<DocumentCard> {
   bool _busy = false;
+
+  Future<void> _accept() async {
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(driverActionsProvider).acceptDocument(widget.userId, widget.document.id);
+      messenger.showSnackBar(const SnackBar(content: Text('Dokument zaakceptowany.')));
+    } on Object catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _reject() async {
     final reason = await _askReason(
@@ -474,6 +515,11 @@ class _DocumentCardState extends ConsumerState<DocumentCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(documentTypeLabel(document.type), style: theme.textTheme.titleSmall),
+                  if (widget.roleLabel case final role?)
+                    Text(
+                      role,
+                      style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+                    ),
                   Text(documentStatusLabel(document.status)),
                   if (expiry != null) _ExpiryLine(text: expiry.text, tone: expiry.tone),
                   if (document.status == DocumentStatus.rejected && comment != null)
@@ -484,13 +530,26 @@ class _DocumentCardState extends ConsumerState<DocumentCard> {
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
                     ),
-                  if (widget.canReject)
+                  if (widget.canAccept || widget.canReject)
                     Padding(
                       padding: const EdgeInsets.only(top: Space.xs),
-                      child: OutlinedButton.icon(
-                        onPressed: _busy ? null : _reject,
-                        icon: const Icon(Icons.close),
-                        label: const Text('Odrzuć dokument'),
+                      child: Wrap(
+                        spacing: Space.xs,
+                        runSpacing: Space.xs,
+                        children: [
+                          if (widget.canAccept)
+                            FilledButton.icon(
+                              onPressed: _busy ? null : _accept,
+                              icon: const Icon(Icons.check),
+                              label: const Text('Zaakceptuj'),
+                            ),
+                          if (widget.canReject)
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : _reject,
+                              icon: const Icon(Icons.close),
+                              label: const Text('Odrzuć dokument'),
+                            ),
+                        ],
                       ),
                     ),
                 ],

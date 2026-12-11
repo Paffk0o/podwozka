@@ -261,6 +261,12 @@ class OnboardingController extends AsyncNotifier<OnboardingState> {
     }
   }
 
+  /// Reloads the profile only (an approved driver checking „Moje dokumenty”).
+  Future<void> reload() async {
+    final profile = await _repo.myProfile();
+    state = AsyncData(_current.copyWith(profile: profile));
+  }
+
   /// „Sprawdź status”. After approval the `driver` role is only in a NEW token, so it
   /// is refreshed — the app then switches to work mode.
   Future<void> refreshStatus() async {
