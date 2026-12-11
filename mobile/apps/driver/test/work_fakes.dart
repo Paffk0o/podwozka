@@ -50,17 +50,18 @@ Ride aRide({
   passenger: anna,
 );
 
-DriverProfile profile({bool online = false}) => DriverProfile(
-  userId: 'd1',
-  status: DriverStatus.approved,
-  regionId: 'reg',
-  vehicle: Vehicle(make: 'Opel', model: 'Astra', color: 'czerwony', plate: 'KWI7A8B9'),
-  documents: const [],
-  rejectionReason: null,
-  ratingAvg: 4.8,
-  online: online,
-  approvedAt: DateTime.utc(2026, 11, 18),
-);
+DriverProfile profile({bool online = false, List<DriverDocument> documents = const []}) =>
+    DriverProfile(
+      userId: 'd1',
+      status: DriverStatus.approved,
+      regionId: 'reg',
+      vehicle: Vehicle(make: 'Opel', model: 'Astra', color: 'czerwony', plate: 'KWI7A8B9'),
+      documents: documents,
+      rejectionReason: null,
+      ratingAvg: 4.8,
+      online: online,
+      approvedAt: DateTime.utc(2026, 11, 18),
+    );
 
 RideOffer anOffer({DateTime? expiresAt}) => RideOffer(
   id: 'o1',
@@ -77,11 +78,17 @@ class FakeWorkRepository implements WorkRepository {
   Ride? active;
   final calls = <String>[];
 
+  /// Documents of the profile (expiry banner tests).
+  List<DriverDocument> documents = const [];
+
+  /// When set, `PUT availability` fails with it (e.g. 409 for an expired document).
+  Object? setOnlineError;
+
   /// When set, `GET /drivers/me/current` answers through it (a test can hold answers).
   Future<DriverCurrentState> Function()? onCurrent;
 
   DriverCurrentState snapshot() => DriverCurrentState(
-    profile: profile(online: online),
+    profile: profile(online: online, documents: documents),
     pendingOffer: offer,
     activeRide: active,
     nextScheduledRide: null,
@@ -92,9 +99,11 @@ class FakeWorkRepository implements WorkRepository {
 
   @override
   Future<DriverProfile> setOnline(bool value) async {
+    final error = setOnlineError;
+    if (error != null) throw error;
     calls.add('online:$value');
     online = value;
-    return profile(online: value);
+    return profile(online: value, documents: documents);
   }
 
   @override

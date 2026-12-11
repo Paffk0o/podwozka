@@ -3,10 +3,12 @@ import 'package:go_router/go_router.dart';
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
+import 'features/documents/my_documents_screen.dart';
 import 'home_screen.dart';
 
 abstract final class Routes {
   static const home = '/home';
+  static const documents = '/documents';
 }
 
 final routerProvider = Provider<GoRouter>(
@@ -29,6 +31,7 @@ final routerProvider = Provider<GoRouter>(
         path: Routes.home,
         builder: (_, _) => const ProfileGate(child: HomeScreen()),
       ),
+      GoRoute(path: Routes.documents, builder: (_, _) => const MyDocumentsScreen()),
     ],
   ),
 );

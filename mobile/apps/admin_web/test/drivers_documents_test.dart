@@ -205,11 +205,18 @@ void main() {
       expect(rejectButtons(), findsNWidgets(2), reason: 'not on the file that was never sent');
     });
 
-    testWidgets('no button for approved or suspended drivers', (tester) async {
+    testWidgets('no button on the documents in force of approved or suspended drivers', (
+      tester,
+    ) async {
       await pumpAdminApp(
         tester,
         signedIn: tokensWith(),
-        repository: repoWith([aDriver(status: DriverStatus.approved)]),
+        repository: repoWith([
+          aDriver(
+            status: DriverStatus.approved,
+            documents: [aDocument(status: DocumentStatus.accepted)],
+          ),
+        ]),
       );
       await tester.tap(find.text('Zatwierdzeni'));
       await tester.pumpAndSettle();
@@ -265,6 +272,8 @@ void main() {
       // The application is rejected now but the other document can still be judged.
       expect(rejectButtons(), findsOneWidget);
 
+      await tester.ensureVisible(rejectButtons());
+      await tester.pumpAndSettle();
       await tester.tap(rejectButtons());
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'Polisa przeterminowana');

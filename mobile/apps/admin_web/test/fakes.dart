@@ -243,11 +243,27 @@ class FakeAdminRepository implements AdminRepository {
   }
 
   @override
-  Future<AdminDriverPage> drivers({DriverStatus? status, int offset = 0, int limit = 50}) async {
-    calls.add('drivers:${status?.value}');
-    await driversGate?.future;
-    _maybeFail();
-    final items = driversById.values.where((d) => status == null || d.status == status).toList();
+  Future<AdminDriverPage> drivers({
+    DriverStatus? status,
+    bool documentsToReview = false,
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    // The count behind the filter chip (limit 1) is recorded apart from the list requests.
+    calls.add(
+      documentsToReview
+          ? (limit == 1 ? 'reviewCount' : 'drivers:review')
+          : 'drivers:${status?.value}',
+    );
+    final isCount = documentsToReview && limit == 1;
+    if (!isCount) {
+      await driversGate?.future;
+      _maybeFail();
+    }
+    final items = driversById.values
+        .where((d) => status == null || d.status == status)
+        .where((d) => !documentsToReview || hasDocumentToReview(d))
+        .toList();
     return AdminDriverPage(items: items, total: items.length, limit: limit, offset: offset);
   }
 
@@ -287,6 +303,32 @@ class FakeAdminRepository implements AdminRepository {
     return _update(userId, DriverStatus.suspended, reason: reason);
   }
 
+  /// Approved / suspended driver with an `uploaded` replacement (what the API filter returns).
+  static bool hasDocumentToReview(AdminDriver d) =>
+      (d.status == DriverStatus.approved || d.status == DriverStatus.suspended) &&
+      d.documents.any((doc) => doc.status == DocumentStatus.uploaded);
+
+  @override
+  Future<AdminDriver> acceptDocument(String userId, String documentId) async {
+    calls.add('acceptDocument:$userId:$documentId');
+    _maybeFail();
+    final current = driversById[userId]!;
+    final replaced = current.documents.firstWhere((d) => d.id == documentId);
+    return driversById[userId] = aDriver(
+      userId: userId,
+      name: current.fullName!,
+      status: current.status,
+      // The accepted replacement takes the place of the document that was in force.
+      documents: [
+        for (final d in current.documents)
+          if (d.id == documentId)
+            d.copyWith(status: DocumentStatus.accepted)
+          else if (d.type != replaced.type || d.status != DocumentStatus.accepted)
+            d,
+      ],
+    );
+  }
+
   @override
   Future<AdminDriver> rejectDocument(String userId, String documentId, String reason) async {
     calls.add('rejectDocument:$userId:$documentId:$reason');
@@ -295,8 +337,13 @@ class FakeAdminRepository implements AdminRepository {
     return driversById[userId] = aDriver(
       userId: userId,
       name: current.fullName!,
-      status: DriverStatus.rejected,
-      reason: 'Dokument „$documentId”: $reason',
+      // A replacement of an approved driver does not touch the driver's status.
+      status: current.status == DriverStatus.approved || current.status == DriverStatus.suspended
+          ? current.status
+          : DriverStatus.rejected,
+      reason: current.status == DriverStatus.approved || current.status == DriverStatus.suspended
+          ? current.rejectionReason
+          : 'Dokument „$documentId”: $reason',
       documents: [
         for (final d in current.documents)
           d.id == documentId

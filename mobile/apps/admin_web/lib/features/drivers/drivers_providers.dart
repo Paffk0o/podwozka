@@ -16,16 +16,40 @@ final driverStatusFilterProvider = NotifierProvider<DriverStatusFilter, DriverSt
   DriverStatusFilter.new,
 );
 
+/// „Dokumenty do sprawdzenia”: approved / suspended drivers with a replacement document waiting
+/// (replaces the status filter while on).
+class DocumentsToReviewFilter extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void select(bool value) => state = value;
+}
+
+final documentsToReviewFilterProvider = NotifierProvider<DocumentsToReviewFilter, bool>(
+  DocumentsToReviewFilter.new,
+);
+
 /// How often the list and the open details refresh themselves.
 final driversPollIntervalProvider = Provider<Duration>((ref) => const Duration(seconds: 20));
 
 /// Today's date for the expiry marks (a provider so tests can pin it).
 final todayProvider = Provider<DateTime>((ref) => DateTime.now());
 
-final driversProvider = FutureProvider<AdminDriverPage>(
-  (ref) => ref
+final driversProvider = FutureProvider<AdminDriverPage>((ref) {
+  final review = ref.watch(documentsToReviewFilterProvider);
+  return ref
       .watch(adminRepositoryProvider)
-      .drivers(status: ref.watch(driverStatusFilterProvider), limit: 100),
+      .drivers(
+        status: review ? null : ref.watch(driverStatusFilterProvider),
+        documentsToReview: review,
+        limit: 100,
+      );
+});
+
+/// Number of drivers with documents to review (`total` of the API) for the filter chip.
+final documentsToReviewCountProvider = FutureProvider<int>(
+  (ref) async =>
+      (await ref.watch(adminRepositoryProvider).drivers(documentsToReview: true, limit: 1)).total,
 );
 
 /// Driver whose details are shown next to the list.
@@ -57,6 +81,55 @@ bool canRejectDocument(DriverStatus status, DocumentStatus documentStatus) =>
     (status == DriverStatus.pending || status == DriverStatus.rejected) &&
     (documentStatus == DocumentStatus.uploaded || documentStatus == DocumentStatus.accepted);
 
+/// A replacement document (`uploaded`) of an approved or suspended driver is judged on its own:
+/// „Zaakceptuj” makes it the document in force, „Odrzuć dokument” keeps the driver approved.
+bool canAcceptDocument(DriverStatus status, DocumentStatus documentStatus) =>
+    (status == DriverStatus.approved || status == DriverStatus.suspended) &&
+    documentStatus == DocumentStatus.uploaded;
+
+/// Rejecting is offered for a pending / rejected application ([canRejectDocument]) and for a
+/// replacement document ([canAcceptDocument]).
+bool canRejectAnyDocument(DriverStatus status, DocumentStatus documentStatus) =>
+    canRejectDocument(status, documentStatus) || canAcceptDocument(status, documentStatus);
+
+/// Documents in the order shown. For approved / suspended drivers the documents of one type sit
+/// next to each other, the one in force first; for an application the API order is kept.
+List<DriverDocument> orderedDocuments(AdminDriver driver) {
+  if (!_hasReplacements(driver.status)) return driver.documents;
+  final indexed = driver.documents.asMap().entries.toList()
+    ..sort((a, b) {
+      final byType = a.value.type.index.compareTo(b.value.type.index);
+      if (byType != 0) return byType;
+      final byStatus = _rank(a.value.status).compareTo(_rank(b.value.status));
+      if (byStatus != 0) return byStatus;
+      final at = a.value.uploadedAt;
+      final bt = b.value.uploadedAt;
+      // Several documents in force (history): the newest first.
+      final byTime = at == null || bt == null ? 0 : bt.compareTo(at);
+      return byTime != 0 ? byTime : a.key.compareTo(b.key);
+    });
+  return [for (final e in indexed) e.value];
+}
+
+bool _hasReplacements(DriverStatus status) =>
+    status == DriverStatus.approved || status == DriverStatus.suspended;
+
+int _rank(DocumentStatus status) => status == DocumentStatus.accepted ? 0 : 1;
+
+/// „Obowiązujący” / „Nowy, do sprawdzenia” for the documents of an approved or suspended driver
+/// (null = no mark). „Obowiązujący” only when a replacement of the same type is waiting, so the
+/// two cards of one type can be told apart.
+String? documentRoleLabel(AdminDriver driver, DriverDocument document) {
+  if (!_hasReplacements(driver.status)) return null;
+  if (document.status == DocumentStatus.uploaded) return 'Nowy, do sprawdzenia';
+  if (document.status != DocumentStatus.accepted) return null;
+  final sameType = driver.documents.where((d) => d.type == document.type);
+  if (!sameType.any((d) => d.status == DocumentStatus.uploaded)) return null;
+  final newestAccepted = orderedDocuments(driver)
+      .firstWhere((d) => d.type == document.type && d.status == DocumentStatus.accepted);
+  return newestAccepted.id == document.id ? 'Obowiązujący' : null;
+}
+
 /// Which decisions make sense for a status (the backend enforces the same rules with 409).
 Set<DriverDecision> allowedDecisions(DriverStatus status) => switch (status) {
   DriverStatus.pending => const {DriverDecision.approve, DriverDecision.reject},
@@ -79,6 +152,7 @@ class DriverActions {
     };
     _ref
       ..invalidate(driversProvider)
+      ..invalidate(documentsToReviewCountProvider)
       ..invalidate(driverDetailProvider(userId));
     return result;
   }
@@ -90,6 +164,17 @@ class DriverActions {
         .rejectDocument(userId, documentId, reason);
     _ref
       ..invalidate(driversProvider)
+      ..invalidate(documentsToReviewCountProvider)
+      ..invalidate(driverDetailProvider(userId));
+    return result;
+  }
+
+  /// Accepts a replacement document: it becomes the one in force.
+  Future<AdminDriver> acceptDocument(String userId, String documentId) async {
+    final result = await _ref.read(adminRepositoryProvider).acceptDocument(userId, documentId);
+    _ref
+      ..invalidate(driversProvider)
+      ..invalidate(documentsToReviewCountProvider)
       ..invalidate(driverDetailProvider(userId));
     return result;
   }

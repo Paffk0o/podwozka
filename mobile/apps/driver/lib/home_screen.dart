@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 
@@ -10,6 +11,7 @@ import 'features/earnings/earnings_screen.dart';
 import 'features/history/history_screen.dart';
 import 'features/work/ui/work_screen.dart';
 import 'push_navigation.dart';
+import 'router.dart';
 
 /// Approved driver with the `driver` role in the token → work mode; everyone else → application.
 class HomeScreen extends ConsumerWidget {
@@ -56,6 +58,11 @@ class WorkScreen extends ConsumerWidget {
               )
             : null,
         actions: [
+          IconButton(
+            tooltip: 'Moje dokumenty',
+            icon: const Icon(Icons.badge_outlined),
+            onPressed: () => context.push(Routes.documents),
+          ),
           IconButton(
             tooltip: 'Wyloguj',
             icon: const Icon(Icons.logout),

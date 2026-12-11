@@ -2,10 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:podwozka_api/podwozka_api.dart';
 import 'package:podwozka_core/podwozka_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../router.dart';
+import '../../documents/document_alert_banner.dart';
+import '../../documents/document_slots.dart';
+import '../../onboarding/providers/onboarding_controller.dart';
 import '../providers/ride_flow.dart';
 import '../providers/work_controller.dart';
 
@@ -17,14 +22,41 @@ class WorkPanelScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final work = ref.watch(workProvider);
     return switch (work) {
-      AsyncData(:final value) => _Work(state: value),
+      AsyncData(:final value) => _WithDocumentBanner(child: _Work(state: value)),
       AsyncError(:final error) when !work.isLoading => StateView.error(
         message: apiErrorMessage(error),
         onRetry: () => ref.invalidate(workProvider),
       ),
-      _ when work.value != null => _Work(state: work.value!),
+      _ when work.value != null => _WithDocumentBanner(child: _Work(state: work.value!)),
       _ => const StateView.loading(),
     };
+  }
+}
+
+/// Expired / expiring documents above the work panel. It takes room from the map (never from
+/// the sheet with the offer or the ride) and is capped, so small screens do not overflow.
+class _WithDocumentBanner extends ConsumerWidget {
+  const _WithDocumentBanner({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final today = ref.watch(todayProvider);
+    final profile = ref.watch(workProvider.select((s) => s.value?.current.profile));
+    final alerts = documentAlerts(profile, today);
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        children: [
+          DocumentAlertBanner(
+            alerts: alerts,
+            maxHeight: constraints.maxHeight * 0.25,
+            onTap: () => context.push(Routes.documents),
+          ),
+          Expanded(child: child),
+        ],
+      ),
+    );
   }
 }
 
