@@ -15,8 +15,9 @@ from app.core.errors import Responses
 from app.core.keycloak_admin import IdentityAdmin, get_identity_admin_or_503
 from app.core.security import AdminDep
 from app.modules.drivers import service as drivers_service
+from app.modules.drivers.models import DriverDocument as DriverDocumentRow
 from app.modules.drivers.models import DriverProfile as DriverProfileRow
-from app.modules.drivers.schemas import DriverProfile, DriverStatus
+from app.modules.drivers.schemas import DocumentStatus, DriverProfile, DriverStatus
 from app.modules.drivers.storage import STORAGE_UNAVAILABLE, DocumentStorage, get_storage_or_503
 from app.modules.pricing import tariffs
 from app.modules.pricing.schemas import Tariff, TariffCreate
@@ -86,10 +87,26 @@ async def admin_list_drivers(
     session: SessionDep,
     status_filter: Annotated[DriverStatus | None, Query(alias="status")] = None,
     region_id: Annotated[UUID | None, Query()] = None,
+    documents_to_review: Annotated[
+        bool,
+        Query(
+            description="Tylko zatwierdzeni i zawieszeni kierowcy z oczekującym (wysłanym) "
+            "dokumentem do sprawdzenia, np. wymianą po zatwierdzeniu"
+        ),
+    ] = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AdminDriverPage:
     query = select(DriverProfileRow)
+    if documents_to_review:
+        pending = select(DriverDocumentRow.driver_id).where(
+            DriverDocumentRow.replaced_at.is_(None),
+            DriverDocumentRow.status == DocumentStatus.UPLOADED,
+        )
+        query = query.where(
+            DriverProfileRow.status.in_((DriverStatus.APPROVED, DriverStatus.SUSPENDED)),
+            DriverProfileRow.user_id.in_(pending),
+        )
     if status_filter is not None:
         query = query.where(DriverProfileRow.status == status_filter)
     if region_id is not None:
@@ -178,12 +195,14 @@ async def admin_reject_driver(
     response_model=AdminDriver,
     summary="Odrzuć jeden dokument kierowcy",
     description="Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie "
-    "i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim.",
+    "i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim. Oczekującą "
+    "wymianę dokumentu zatwierdzonego lub zawieszonego kierowcy też można odrzucić: status "
+    "kierowcy się nie zmienia, a dotychczasowy dokument nadal obowiązuje.",
     responses={
         404: {"description": "Kierowca albo dokument nie istnieje"},
         409: {
-            "description": "Wniosek nie jest oczekujący ani odrzucony, albo dokument nie jest "
-            "bieżący i wysłany"
+            "description": "Wniosek nie jest oczekujący ani odrzucony (poza oczekującą wymianą "
+            "u zatwierdzonego lub zawieszonego kierowcy), albo dokument nie jest bieżący i wysłany"
         },
     },
 )
@@ -191,6 +210,27 @@ async def admin_reject_document(
     principal: AdminDep, session: SessionDep, user_id: str, document_id: UUID, body: ReasonRequest
 ) -> AdminDriver:
     profile = await drivers_service.reject_document(session, user_id, document_id, body.reason)
+    return await _admin_driver(session, profile)
+
+
+@router.post(
+    "/drivers/{user_id}/documents/{document_id}/accept",
+    response_model=AdminDriver,
+    summary="Zaakceptuj wymianę dokumentu kierowcy",
+    description="Dla zatwierdzonego lub zawieszonego kierowcy: oczekujący, niewygasły dokument "
+    "staje się obowiązujący, a poprzedni dokument tego typu jest wycofany.",
+    responses={
+        404: {"description": "Kierowca albo dokument nie istnieje"},
+        409: {
+            "description": "Kierowca nie jest zatwierdzony ani zawieszony, dokument nie jest "
+            "bieżący i oczekujący albo jest przeterminowany"
+        },
+    },
+)
+async def admin_accept_document(
+    principal: AdminDep, session: SessionDep, user_id: str, document_id: UUID
+) -> AdminDriver:
+    profile = await drivers_service.accept_document(session, user_id, document_id)
     return await _admin_driver(session, profile)
 
 

@@ -3,10 +3,10 @@
 import uuid
 from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionDep
@@ -35,6 +35,10 @@ UPLOAD_LINK_TTL = timedelta(minutes=5)
 VIEW_LINK_TTL = timedelta(minutes=5)
 REQUIRED_DOCUMENTS = frozenset(DocumentType)
 EDITABLE = frozenset({DriverStatus.DRAFT, DriverStatus.REJECTED})
+# Documents may be sent for these too; an approved driver replaces a document without
+# touching the application (the new file waits for the admin, the old one stays valid).
+UPLOADABLE = EDITABLE | {DriverStatus.APPROVED}
+REVIEWABLE_REPLACEMENT = frozenset({DriverStatus.APPROVED, DriverStatus.SUSPENDED})
 REASON_MAX_LENGTH = 500
 DOCUMENTS_REASON_PREFIX = "Popraw dokumenty: "
 DOCUMENT_LABELS = {
@@ -126,7 +130,7 @@ async def create_upload_slot(
     storage: DocumentStorage,
 ) -> DocumentUploadSlot:
     profile = await require_profile(session, principal.sub, for_update=True)
-    if profile.status not in EDITABLE:
+    if profile.status not in UPLOADABLE:
         raise _conflict("Dokumenty można wysyłać tylko do wniosku w przygotowaniu")
     if data.expires_on is not None and data.expires_on < today():
         raise _unprocessable("Dokument jest już nieważny")
@@ -176,7 +180,7 @@ async def complete_upload(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
     if document.status != DocumentStatus.AWAITING_UPLOAD:
         return document  # idempotent: already confirmed
-    if profile.status not in EDITABLE:
+    if profile.status not in UPLOADABLE:
         raise _conflict("Dokumenty można wysyłać tylko do wniosku w przygotowaniu")
     blob = await storage.stat(document.blob_path)
     if blob is None:
@@ -196,6 +200,8 @@ async def complete_upload(
         )
     )
     for row in older.scalars():
+        if profile.status == DriverStatus.APPROVED and row.status == DocumentStatus.ACCEPTED:
+            continue  # stays in force until the admin accepts the replacement
         row.replaced_at = now
     document.status = DocumentStatus.UPLOADED
     document.uploaded_at = now
@@ -287,8 +293,11 @@ async def approve(session: AsyncSession, user_id: str, identity: IdentityAdmin) 
     profile.approved_at = profile.approved_at or now
     profile.suspended_at = None
     profile.status_reason = None
-    for document in await current_documents(session, user_id):
-        if document.status == DocumentStatus.UPLOADED:
+    current = await current_documents(session, user_id)
+    in_force = {d.type for d in current if d.status == DocumentStatus.ACCEPTED}
+    for document in current:
+        # A pending replacement of a document in force needs its own review (`accept_document`).
+        if document.status == DocumentStatus.UPLOADED and document.type not in in_force:
             document.status = DocumentStatus.ACCEPTED
     await session.commit()
     return profile
@@ -311,8 +320,14 @@ async def reject_document(
     document = await session.get(DocumentRow, document_id)
     if document is None or document.driver_id != user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
-    if profile.status not in (DriverStatus.PENDING, DriverStatus.REJECTED):
-        raise _conflict("Dokument można odrzucić tylko we wniosku oczekującym lub odrzuconym")
+    replacement = profile.status in REVIEWABLE_REPLACEMENT
+    if not replacement and profile.status not in (DriverStatus.PENDING, DriverStatus.REJECTED):
+        raise _conflict(
+            "Dokument można odrzucić tylko we wniosku oczekującym lub odrzuconym "
+            "albo jako oczekującą wymianę dokumentu kierowcy"
+        )
+    if replacement and document.status != DocumentStatus.UPLOADED:
+        raise _conflict("U zatwierdzonego kierowcy można odrzucić tylko oczekującą wymianę")
     if document.replaced_at is not None or document.status not in (
         DocumentStatus.UPLOADED,
         DocumentStatus.ACCEPTED,
@@ -320,11 +335,41 @@ async def reject_document(
         raise _conflict("Odrzucić można tylko bieżący, wysłany dokument")
     document.status = DocumentStatus.REJECTED
     document.review_comment = reason
+    if replacement:
+        await session.commit()  # the driver keeps his status; the old document stays in force
+        return profile
     rejected = [
         d for d in await current_documents(session, user_id) if d.status == DocumentStatus.REJECTED
     ]
     profile.status_reason = _documents_reason(profile, rejected)
     profile.status = DriverStatus.REJECTED
+    await session.commit()
+    return profile
+
+
+async def accept_document(
+    session: AsyncSession, user_id: str, document_id: uuid.UUID
+) -> ProfileRow:
+    """Accepts a pending replacement of a document of an approved (or suspended) driver."""
+    profile = await require_profile(session, user_id, for_update=True)
+    document = await session.get(DocumentRow, document_id)
+    if document is None or document.driver_id != user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    if profile.status not in REVIEWABLE_REPLACEMENT:
+        raise _conflict(
+            "Dokument można zaakceptować tylko u zatwierdzonego lub zawieszonego kierowcy"
+        )
+    if document.replaced_at is not None or document.status != DocumentStatus.UPLOADED:
+        raise _conflict("Zaakceptować można tylko bieżący, oczekujący dokument")
+    expired = _expired_document_message([document])
+    if expired is not None:
+        raise _conflict(expired)
+    now = datetime.now(UTC)
+    for row in await current_documents(session, user_id):
+        if row.type == document.type and row.id != document.id:
+            row.replaced_at = now
+    document.status = DocumentStatus.ACCEPTED
+    document.review_comment = None
     await session.commit()
     return profile
 
@@ -361,6 +406,45 @@ async def document_view_url(
     if document.status == DocumentStatus.AWAITING_UPLOAD:
         raise _conflict("Plik nie został jeszcze wysłany")
     return storage.view_url(document.blob_path, VIEW_LINK_TTL)
+
+
+# --- Expired documents block new work ---
+
+
+def _expired_accepted_query(user_ids: Collection[str]) -> Select[Any]:
+    return (
+        select(DocumentRow)
+        .where(
+            DocumentRow.driver_id.in_(user_ids),
+            DocumentRow.replaced_at.is_(None),
+            DocumentRow.status == DocumentStatus.ACCEPTED,
+            DocumentRow.expires_on.is_not(None),
+            DocumentRow.expires_on < today(),
+        )
+        .order_by(DocumentRow.type, DocumentRow.created_at)
+    )
+
+
+async def expired_documents(session: AsyncSession, user_id: str) -> list[DocumentRow]:
+    """Current accepted documents past their last valid day (a pending one does not count)."""
+    return list((await session.execute(_expired_accepted_query([user_id]))).scalars())
+
+
+async def drivers_with_expired_documents(
+    session: AsyncSession, user_ids: Collection[str]
+) -> set[str]:
+    """One query for many drivers (dispatch checks all candidates at once)."""
+    if not user_ids:
+        return set()
+    rows = await session.execute(_expired_accepted_query(user_ids))
+    return {row.driver_id for row in rows.scalars()}
+
+
+async def require_valid_documents(session: AsyncSession, user_id: str) -> None:
+    expired = await expired_documents(session, user_id)
+    if expired:
+        message = _expired_document_message(expired) or "Dokument jest przeterminowany"
+        raise _conflict(f"{message}. Wgraj nowy dokument i poczekaj na akceptację")
 
 
 # --- Approved driver check (role in token + status in DB) ---

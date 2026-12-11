@@ -194,11 +194,13 @@ async def test_documents_are_locked_once_the_application_is_sent(
     assert "wniosku w przygotowaniu" in pending.json()["detail"]
 
     await client.post("/admin/drivers/applicant-1/approve", headers=admin_headers)
+    # Once approved the driver may replace a document: the new file waits for the admin and
+    # the accepted one stays in force (see test_drivers_document_replacement.py).
     approved = await client.post(f"/drivers/me/documents/{late_id}/complete", headers=applicant)
-    assert approved.status_code == 409
+    assert approved.status_code == 200 and approved.json()["status"] == "uploaded"
     profile = (await client.get("/drivers/me", headers=applicant)).json()
     licences = [d for d in profile["documents"] if d["type"] == "driving_license"]
-    assert [d["status"] for d in licences] == ["accepted", "awaiting_upload"]
+    assert [d["status"] for d in licences] == ["accepted", "uploaded"]
 
 
 async def test_confirming_again_after_submission_is_still_idempotent(

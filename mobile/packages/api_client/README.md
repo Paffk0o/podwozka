@@ -50,12 +50,13 @@ import 'package:podwozka_api/podwozka_api.dart';
 
 final api = PodwozkaApi().getAdminApi();
 final String userId = userId_example; // String | 
+final String documentId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
 
 try {
-    final response = await api.adminApproveDriver(userId);
+    final response = await api.adminAcceptDocument(userId, documentId);
     print(response);
 } on DioException catch (e) {
-    print("Exception when calling AdminApi->adminApproveDriver: $e\n");
+    print("Exception when calling AdminApi->adminAcceptDocument: $e\n");
 }
 
 ```
@@ -66,6 +67,7 @@ All URIs are relative to *http://localhost*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+[*AdminApi*](doc/AdminApi.md) | [**adminAcceptDocument**](doc/AdminApi.md#adminacceptdocument) | **POST** /admin/drivers/{user_id}/documents/{document_id}/accept | Zaakceptuj wymianę dokumentu kierowcy
 [*AdminApi*](doc/AdminApi.md) | [**adminApproveDriver**](doc/AdminApi.md#adminapprovedriver) | **POST** /admin/drivers/{user_id}/approve | Zatwierdź kierowcę (nadaje rolę driver w Keycloaku)
 [*AdminApi*](doc/AdminApi.md) | [**adminCreateRegion**](doc/AdminApi.md#admincreateregion) | **POST** /admin/regions | Dodaj region (granica GeoJSON)
 [*AdminApi*](doc/AdminApi.md) | [**adminCreateTariff**](doc/AdminApi.md#admincreatetariff) | **POST** /admin/regions/{region_id}/tariffs | Nowa wersja cennika (zamyka poprzednią)

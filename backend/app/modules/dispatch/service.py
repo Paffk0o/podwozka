@@ -125,8 +125,15 @@ async def dispatch_next(session: AsyncSession, ride_id: uuid.UUID) -> OfferRow |
     )
     now = datetime.now(UTC)
     pickup = rides.pickup_point(ride)
-    for candidate in await presence.nearby(ride.region_id, pickup, SEARCH_RADIUS_KM):
+    candidates = await presence.nearby(ride.region_id, pickup, SEARCH_RADIUS_KM)
+    # One query for all candidates: a driver with an expired document gets no new rides.
+    blocked = await drivers_service.drivers_with_expired_documents(
+        session, {c.driver_id for c in candidates}
+    )
+    for candidate in candidates:
         if candidate.driver_id in asked or candidate.driver_id == ride.passenger_id:
+            continue
+        if candidate.driver_id in blocked:
             continue
         profile = await session.get(ProfileRow, candidate.driver_id)
         if profile is None or profile.status != DriverStatus.APPROVED or not profile.online:
@@ -332,6 +339,12 @@ async def sweep(session: AsyncSession) -> int:
 async def set_availability(session: AsyncSession, driver: ProfileRow, online: bool) -> ProfileRow:
     profile = await drivers_service.require_profile(session, driver.user_id, for_update=True)
     user_id, region_id = profile.user_id, profile.region_id
+    if online:
+        try:
+            await drivers_service.require_valid_documents(session, user_id)
+        except HTTPException:
+            await session.rollback()
+            raise
     profile.online = online
     profile.online_changed_at = datetime.now(UTC)
     await session.commit()

@@ -29,6 +29,97 @@ class AdminApi {
 
   const AdminApi(this._dio);
 
+  /// Zaakceptuj wymianę dokumentu kierowcy
+  /// Dla zatwierdzonego lub zawieszonego kierowcy: oczekujący, niewygasły dokument staje się obowiązujący, a poprzedni dokument tego typu jest wycofany.
+  ///
+  /// Parameters:
+  /// * [userId]
+  /// * [documentId]
+  /// * [cancelToken] - A [CancelToken] that can be used to cancel the operation
+  /// * [headers] - Can be used to add additional headers to the request
+  /// * [extras] - Can be used to add flags to the request
+  /// * [validateStatus] - A [ValidateStatus] callback that can be used to determine request success based on the HTTP status of the response
+  /// * [onSendProgress] - A [ProgressCallback] that can be used to get the send progress
+  /// * [onReceiveProgress] - A [ProgressCallback] that can be used to get the receive progress
+  ///
+  /// Returns a [Future] containing a [Response] with a [AdminDriver] as data
+  /// Throws [DioException] if API call or serialization fails
+  Future<Response<AdminDriver>> adminAcceptDocument({
+    required String userId,
+    required String documentId,
+    CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    ValidateStatus? validateStatus,
+    ProgressCallback? onSendProgress,
+    ProgressCallback? onReceiveProgress,
+  }) async {
+    final _path = r'/admin/drivers/{user_id}/documents/{document_id}/accept'
+        .replaceAll(
+          '{'
+          r'user_id'
+          '}',
+          userId.toString(),
+        )
+        .replaceAll(
+          '{'
+          r'document_id'
+          '}',
+          documentId.toString(),
+        );
+    final _options = Options(
+      method: r'POST',
+      headers: <String, dynamic>{...?headers},
+      extra: <String, dynamic>{
+        'secure': <Map<String, String>>[
+          {'type': 'http', 'scheme': 'bearer', 'name': 'HTTPBearer'},
+        ],
+        ...?extra,
+      },
+      validateStatus: validateStatus,
+    );
+
+    final _response = await _dio.request<Object>(
+      _path,
+      options: _options,
+      cancelToken: cancelToken,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+
+    AdminDriver? _responseData;
+
+    try {
+      final rawData = _response.data;
+      _responseData = rawData == null
+          ? null
+          : deserialize<AdminDriver, AdminDriver>(
+              rawData,
+              'AdminDriver',
+              growable: true,
+            );
+    } catch (error, stackTrace) {
+      throw DioException(
+        requestOptions: _response.requestOptions,
+        response: _response,
+        type: DioExceptionType.unknown,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+
+    return Response<AdminDriver>(
+      data: _responseData,
+      headers: _response.headers,
+      isRedirect: _response.isRedirect,
+      requestOptions: _response.requestOptions,
+      redirects: _response.redirects,
+      statusCode: _response.statusCode,
+      statusMessage: _response.statusMessage,
+      extra: _response.extra,
+    );
+  }
+
   /// Zatwierdź kierowcę (nadaje rolę driver w Keycloaku)
   ///
   ///
@@ -477,6 +568,7 @@ class AdminApi {
   /// Parameters:
   /// * [status]
   /// * [regionId]
+  /// * [documentsToReview] - Tylko zatwierdzeni i zawieszeni kierowcy z oczekującym (wysłanym) dokumentem do sprawdzenia, np. wymianą po zatwierdzeniu
   /// * [limit]
   /// * [offset]
   /// * [cancelToken] - A [CancelToken] that can be used to cancel the operation
@@ -491,6 +583,7 @@ class AdminApi {
   Future<Response<AdminDriverPage>> adminListDrivers({
     DriverStatus? status,
     String? regionId,
+    bool? documentsToReview = false,
     int? limit = 50,
     int? offset = 0,
     CancelToken? cancelToken,
@@ -516,6 +609,7 @@ class AdminApi {
     final _queryParameters = <String, dynamic>{
       if (status != null) r'status': status,
       if (regionId != null) r'region_id': regionId,
+      if (documentsToReview != null) r'documents_to_review': documentsToReview,
       if (limit != null) r'limit': limit,
       if (offset != null) r'offset': offset,
     };
@@ -817,7 +911,7 @@ class AdminApi {
   }
 
   /// Odrzuć jeden dokument kierowcy
-  /// Wniosek przechodzi w status &#x60;rejected&#x60;, a kierowca widzi powód przy dokumencie i w &#x60;rejection_reason&#x60;. Można odrzucić kolejne dokumenty jeden po drugim.
+  /// Wniosek przechodzi w status &#x60;rejected&#x60;, a kierowca widzi powód przy dokumencie i w &#x60;rejection_reason&#x60;. Można odrzucić kolejne dokumenty jeden po drugim. Oczekującą wymianę dokumentu zatwierdzonego lub zawieszonego kierowcy też można odrzucić: status kierowcy się nie zmienia, a dotychczasowy dokument nadal obowiązuje.
   ///
   /// Parameters:
   /// * [userId]

@@ -1888,6 +1888,18 @@
             }
           },
           {
+            "name": "documents_to_review",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Tylko zatwierdzeni i zawieszeni kierowcy z oczekującym (wysłanym) dokumentem do sprawdzenia, np. wymianą po zatwierdzeniu",
+              "default": false,
+              "title": "Documents To Review"
+            },
+            "description": "Tylko zatwierdzeni i zawieszeni kierowcy z oczekującym (wysłanym) dokumentem do sprawdzenia, np. wymianą po zatwierdzeniu"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2179,7 +2191,7 @@
           "admin"
         ],
         "summary": "Odrzuć jeden dokument kierowcy",
-        "description": "Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim.",
+        "description": "Wniosek przechodzi w status `rejected`, a kierowca widzi powód przy dokumencie i w `rejection_reason`. Można odrzucić kolejne dokumenty jeden po drugim. Oczekującą wymianę dokumentu zatwierdzonego lub zawieszonego kierowcy też można odrzucić: status kierowcy się nie zmienia, a dotychczasowy dokument nadal obowiązuje.",
         "operationId": "admin_reject_document",
         "security": [
           {
@@ -2232,7 +2244,71 @@
             "description": "Kierowca albo dokument nie istnieje"
           },
           "409": {
-            "description": "Wniosek nie jest oczekujący ani odrzucony, albo dokument nie jest bieżący i wysłany"
+            "description": "Wniosek nie jest oczekujący ani odrzucony (poza oczekującą wymianą u zatwierdzonego lub zawieszonego kierowcy), albo dokument nie jest bieżący i wysłany"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/drivers/{user_id}/documents/{document_id}/accept": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Zaakceptuj wymianę dokumentu kierowcy",
+        "description": "Dla zatwierdzonego lub zawieszonego kierowcy: oczekujący, niewygasły dokument staje się obowiązujący, a poprzedni dokument tego typu jest wycofany.",
+        "operationId": "admin_accept_document",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDriver"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kierowca albo dokument nie istnieje"
+          },
+          "409": {
+            "description": "Kierowca nie jest zatwierdzony ani zawieszony, dokument nie jest bieżący i oczekujący albo jest przeterminowany"
           },
           "422": {
             "description": "Validation Error",
