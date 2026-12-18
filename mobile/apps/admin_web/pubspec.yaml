@@ -13,8 +13,8 @@ dependencies:
     sdk: flutter
   dio: ^5.11.1
   flutter_riverpod: ^3.5.0
-  go_router: ^18.1.4
-  http: ^1.6.0
+  go_router: ^18.2.1
+  http: ^1.7.0
   intl: ^0.20.3
   # OIDC (Authorization Code + PKCE) on the web — flutter_appauth has no web support.
   # Why this package: mobile/README.md, section „Panel admina”.
