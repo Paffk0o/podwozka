@@ -170,7 +170,7 @@ services:
   # Stripe webhooks to the local API (the native stripe.exe is blocked by Windows Application
   # Control). Optional: `docker compose --profile stripe up -d`.
   stripe-cli:
-    image: stripe/stripe-cli:v1.55.15
+    image: stripe/stripe-cli:v1.55.17
     profiles: ["stripe"]
     environment:
       STRIPE_API_KEY: ${STRIPE_SECRET_KEY:-}
