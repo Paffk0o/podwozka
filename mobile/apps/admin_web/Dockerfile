@@ -46,7 +46,7 @@ WORKDIR /src/apps/admin_web
 RUN flutter build web --release --no-web-resources-cdn
 
 # --- runtime: nginx as a non-root user (uid 101), port 8080 ---
-FROM nginxinc/nginx-unprivileged:1.30.1-alpine
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine
 
 COPY apps/admin_web/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY apps/admin_web/docker/security-headers.inc /etc/nginx/conf.d/security-headers.inc
